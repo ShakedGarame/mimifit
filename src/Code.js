@@ -1,0 +1,302 @@
+// Code.js: Apps Script server. Runs as the user who opens the app ("Execute as: User accessing").
+// Script Properties (set by the app itself, never in the repo):
+//   OWNER_EMAIL     the first person to open the app and press "this is me"
+//   ALLOWED_EMAILS  comma-separated, the owner plus anyone the owner adds
+//   SHEET_ID        the spreadsheet that holds everyone's data, created in the owner's Drive
+
+var TABS = {
+  profile: { name: 'פרופיל', cols: ['email', 'json', 'updatedAt'] },
+  log: { name: 'יומן', cols: ['id', 'email', 'date', 'meal', 'time', 'foodId', 'name', 'grams', 'unit', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'createdAt'] },
+  plan: { name: 'תכנון שבועי', cols: ['email', 'json', 'updatedAt'] },
+  weight: { name: 'משקל', cols: ['email', 'date', 'kg'] },
+  water: { name: 'מים', cols: ['email', 'date', 'ml'] },
+  foods: { name: 'מאכלים שלי', cols: ['id', 'email', 'name', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'unit', 'unitG', 'shared', 'createdAt'] }
+};
+
+function props_() { return PropertiesService.getScriptProperties(); }
+function me_() { return normEmail(Session.getActiveUser().getEmail()); }
+function allowed_() {
+  return String(props_().getProperty('ALLOWED_EMAILS') || '').split(',').map(normEmail).filter(Boolean);
+}
+function isOwner_(email) { return normEmail(props_().getProperty('OWNER_EMAIL')) === email && !!email; }
+
+// Every api_ call starts here: returns the caller's email or throws.
+function auth_() {
+  var email = me_();
+  if (!email) throw new Error('לא הצלחתי לזהות את חשבון הגוגל. צריך להיכנס עם חשבון גוגל.');
+  if (allowed_().indexOf(email) < 0) throw new Error('לחשבון הזה אין גישה לאפליקציה.');
+  return email;
+}
+
+function doGet(e) {
+  var email = me_();
+  var t;
+  if (!props_().getProperty('OWNER_EMAIL')) t = HtmlService.createTemplateFromFile('Setup');
+  else if (!email || allowed_().indexOf(email) < 0) { t = HtmlService.createTemplateFromFile('NoAccess'); }
+  else t = HtmlService.createTemplateFromFile('Index');
+  t.email = email;
+  t.appName = APP_NAME;
+  t.url = ScriptApp.getService().getUrl();
+  var out = t.evaluate().setTitle(APP_NAME)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+  try { out.addMetaTag('apple-mobile-web-app-capable', 'yes'); } catch (err) {}
+  try { out.addMetaTag('mobile-web-app-capable', 'yes'); } catch (err) {}
+  return out;
+}
+
+// First visitor claims the app: creates the spreadsheet in their Drive and becomes the owner.
+function api_claimOwner() {
+  var email = me_();
+  if (!email) throw new Error('צריך להיכנס עם חשבון גוגל.');
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var p = props_();
+    if (p.getProperty('OWNER_EMAIL')) {
+      if (isOwner_(email)) return { ok: true };
+      throw new Error('האפליקציה כבר הוגדרה לחשבון אחר.');
+    }
+    var ss = SpreadsheetApp.create(APP_NAME + ' - נתונים');
+    Object.keys(TABS).forEach(function (k, i) {
+      var sh = i === 0 ? ss.getSheets()[0].setName(TABS[k].name) : ss.insertSheet(TABS[k].name);
+      sh.getRange(1, 1, 1, TABS[k].cols.length).setValues([TABS[k].cols]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+      sh.setRightToLeft(true);
+    });
+    p.setProperties({ OWNER_EMAIL: email, ALLOWED_EMAILS: email, SHEET_ID: ss.getId() });
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- sheet helpers ----------
+var ss_ = null;
+function ss() {
+  if (!ss_) {
+    var id = props_().getProperty('SHEET_ID');
+    if (!id) throw new Error('האפליקציה עוד לא הוגדרה.');
+    ss_ = SpreadsheetApp.openById(id);
+  }
+  return ss_;
+}
+function sheet_(key) {
+  var def = TABS[key], sh = ss().getSheetByName(def.name);
+  if (!sh) {
+    sh = ss().insertSheet(def.name);
+    sh.getRange(1, 1, 1, def.cols.length).setValues([def.cols]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function rows_(key) {
+  var sh = sheet_(key), cols = TABS[key].cols, last = sh.getLastRow();
+  if (last < 2) return [];
+  var vals = sh.getRange(2, 1, last - 1, cols.length).getValues();
+  return vals.map(function (r, i) {
+    var o = { _row: i + 2 };
+    cols.forEach(function (c, j) { o[c] = r[j] instanceof Date ? toISO(r[j]) : r[j]; });
+    return o;
+  });
+}
+function append_(key, obj) {
+  var cols = TABS[key].cols;
+  sheet_(key).appendRow(cols.map(function (c) { return obj[c] === undefined ? '' : obj[c]; }));
+}
+function writeRow_(key, rowNum, obj) {
+  var cols = TABS[key].cols;
+  sheet_(key).getRange(rowNum, 1, 1, cols.length).setValues([cols.map(function (c) { return obj[c] === undefined ? '' : obj[c]; })]);
+}
+function withLock_(fn) {
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+function now_() { return Utilities.formatDate(new Date(), 'Asia/Jerusalem', "yyyy-MM-dd'T'HH:mm:ss"); }
+function today_() { return Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd'); }
+// Plain-text dates in the sheet, so Sheets never turns them into Date objects in another time zone.
+function textDate_(s) { return "'" + s; }
+function cleanEntry_(e) {
+  return {
+    id: e.id, email: e.email, date: String(e.date), meal: e.meal, time: String(e.time || ''), foodId: String(e.foodId || ''),
+    name: e.name, grams: Number(e.grams) || 0, unit: e.unit || '', kcal: Number(e.kcal) || 0, protein: Number(e.protein) || 0,
+    carbs: Number(e.carbs) || 0, fat: Number(e.fat) || 0, fiber: Number(e.fiber) || 0, createdAt: e.createdAt
+  };
+}
+function str_(s, max) { return String(s === undefined || s === null ? '' : s).replace(/^[=+\-@]/, "'$&").slice(0, max || 200); }
+
+// ---------- API ----------
+function api_bootstrap(dateStr) {
+  var email = auth_();
+  var date = dateStr || today_();
+  var prof = rows_('profile').filter(function (r) { return r.email === email; })[0];
+  var profile = prof ? JSON.parse(prof.json) : null;
+  var plan = rows_('plan').filter(function (r) { return r.email === email; })[0];
+  var from = addDays(date, -35);
+  var log = rows_('log').filter(function (r) { return r.email === email; });
+  var recent = log.slice().sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+  var recentIds = [];
+  recent.forEach(function (r) { if (r.foodId && recentIds.indexOf(String(r.foodId)) < 0 && recentIds.length < 40) recentIds.push(String(r.foodId)); });
+  var foods = rows_('foods').filter(function (r) { return r.email === email || r.shared === true || r.shared === 'TRUE'; });
+  return {
+    email: email, isOwner: isOwner_(email), appName: APP_NAME, version: APP_VERSION, today: today_(),
+    users: isOwner_(email) ? allowed_() : null,
+    profile: profile, plan: plan ? JSON.parse(plan.json) : {},
+    log: log.filter(function (r) { return r.date >= from; }).map(cleanEntry_),
+    recentIds: recentIds,
+    weights: rows_('weight').filter(function (r) { return r.email === email; }).map(function (r) { return { date: String(r.date), kg: Number(r.kg) }; }),
+    water: rows_('water').filter(function (r) { return r.email === email && r.date >= from; }).map(function (r) { return { date: String(r.date), ml: Number(r.ml) }; }),
+    customFoods: foods.map(function (r) {
+      return { id: String(r.id), name: r.name, kcal: +r.kcal, protein: +r.protein, carbs: +r.carbs, fat: +r.fat, fiber: +r.fiber, unit: r.unit, unitG: +r.unitG, custom: true, mine: r.email === email };
+    }),
+    foodsVersion: FOODS_VERSION
+  };
+}
+
+function api_getLog(fromDate, toDate) {
+  var email = auth_();
+  return rows_('log').filter(function (r) { return r.email === email && r.date >= fromDate && r.date <= toDate; }).map(cleanEntry_);
+}
+
+function api_getFoods() { auth_(); return FOODS_DATA; }
+
+function api_saveProfile(profile) {
+  var email = auth_();
+  var json = JSON.stringify(profile || {});
+  if (json.length > 20000) throw new Error('הפרופיל גדול מדי.');
+  return withLock_(function () {
+    var r = rows_('profile').filter(function (x) { return x.email === email; })[0];
+    if (r) writeRow_('profile', r._row, { email: email, json: json, updatedAt: now_() });
+    else append_('profile', { email: email, json: json, updatedAt: now_() });
+    return { ok: true };
+  });
+}
+
+function entryFromClient_(email, e) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.date))) throw new Error('תאריך לא תקין');
+  if (!/^(breakfast|lunch|dinner|snack)$/.test(String(e.meal))) throw new Error('ארוחה לא תקינה');
+  return {
+    id: e.id || Utilities.getUuid(), email: email, date: textDate_(e.date), meal: e.meal,
+    time: textDate_(String(e.time || '').slice(0, 5)), foodId: str_(e.foodId, 40), name: str_(e.name, 120),
+    grams: Number(e.grams) || 0, unit: str_(e.unit, 40),
+    kcal: Number(e.kcal) || 0, protein: Number(e.protein) || 0, carbs: Number(e.carbs) || 0, fat: Number(e.fat) || 0, fiber: Number(e.fiber) || 0,
+    createdAt: e.createdAt || now_()
+  };
+}
+
+function api_addEntries(list) {
+  var email = auth_();
+  if (!list || !list.length) return [];
+  if (list.length > 60) throw new Error('יותר מדי פריטים בבת אחת.');
+  return withLock_(function () {
+    var rows = list.map(function (e) { var x = entryFromClient_(email, e); x.id = Utilities.getUuid(); x.createdAt = now_(); return x; });
+    var cols = TABS.log.cols, sh = sheet_('log');
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, cols.length).setValues(rows.map(function (o) { return cols.map(function (c) { return o[c]; }); }));
+    return rows.map(function (r) { r.date = String(r.date).replace(/^'/, ''); r.time = String(r.time).replace(/^'/, ''); return cleanEntry_(r); });
+  });
+}
+
+function api_updateEntry(e) {
+  var email = auth_();
+  return withLock_(function () {
+    var r = rows_('log').filter(function (x) { return x.id === e.id && x.email === email; })[0];
+    if (!r) throw new Error('הפריט לא נמצא.');
+    var o = entryFromClient_(email, e); o.id = r.id; o.createdAt = r.createdAt;
+    writeRow_('log', r._row, o);
+    return { ok: true };
+  });
+}
+
+function api_deleteEntry(id) {
+  var email = auth_();
+  return withLock_(function () {
+    var r = rows_('log').filter(function (x) { return x.id === id && x.email === email; })[0];
+    if (r) sheet_('log').deleteRow(r._row);
+    return { ok: true };
+  });
+}
+
+function api_savePlan(plan) {
+  var email = auth_();
+  var json = JSON.stringify(plan || {});
+  if (json.length > 45000) throw new Error('התכנון גדול מדי.');
+  return withLock_(function () {
+    var r = rows_('plan').filter(function (x) { return x.email === email; })[0];
+    if (r) writeRow_('plan', r._row, { email: email, json: json, updatedAt: now_() });
+    else append_('plan', { email: email, json: json, updatedAt: now_() });
+    return { ok: true };
+  });
+}
+
+function upsertByDate_(key, email, date, field, value) {
+  return withLock_(function () {
+    var r = rows_(key).filter(function (x) { return x.email === email && String(x.date) === date; })[0];
+    var o = { email: email, date: textDate_(date) }; o[field] = value;
+    if (value === null) { if (r) sheet_(key).deleteRow(r._row); return { ok: true }; }
+    if (r) writeRow_(key, r._row, o); else append_(key, o);
+    return { ok: true };
+  });
+}
+
+function api_logWeight(date, kg) {
+  var email = auth_();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('תאריך לא תקין');
+  var v = kg === null ? null : Number(kg);
+  if (v !== null && !(v > 20 && v < 400)) throw new Error('משקל לא תקין');
+  return upsertByDate_('weight', email, date, 'kg', v);
+}
+
+function api_setWater(date, ml) {
+  var email = auth_();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('תאריך לא תקין');
+  return upsertByDate_('water', email, date, 'ml', Math.max(0, Math.min(10000, Number(ml) || 0)));
+}
+
+function api_addFood(f) {
+  var email = auth_();
+  if (!f || !String(f.name || '').trim()) throw new Error('צריך שם למאכל.');
+  var o = {
+    id: 'u' + Utilities.getUuid().slice(0, 8), email: email, name: str_(String(f.name).trim(), 80),
+    kcal: Number(f.kcal) || 0, protein: Number(f.protein) || 0, carbs: Number(f.carbs) || 0, fat: Number(f.fat) || 0, fiber: Number(f.fiber) || 0,
+    unit: str_(f.unit, 30), unitG: Number(f.unitG) || 0, shared: !!f.shared, createdAt: now_()
+  };
+  withLock_(function () { append_('foods', o); });
+  return { id: o.id, name: o.name, kcal: o.kcal, protein: o.protein, carbs: o.carbs, fat: o.fat, fiber: o.fiber, unit: o.unit, unitG: o.unitG, custom: true, mine: true };
+}
+
+function api_deleteFood(id) {
+  var email = auth_();
+  return withLock_(function () {
+    var r = rows_('foods').filter(function (x) { return String(x.id) === String(id) && x.email === email; })[0];
+    if (r) sheet_('foods').deleteRow(r._row);
+    return { ok: true };
+  });
+}
+
+// ---------- users (owner only) ----------
+function api_addUser(email) {
+  var me = auth_();
+  if (!isOwner_(me)) throw new Error('רק מי שהגדיר את האפליקציה יכול להוסיף משתמשים.');
+  var e = normEmail(email);
+  if (!isValidEmail(e)) throw new Error('כתובת המייל לא תקינה.');
+  return withLock_(function () {
+    var list = allowed_();
+    if (list.indexOf(e) < 0) list.push(e);
+    // The new user reads and writes the sheet as themselves, so they need edit access to it.
+    ss().addEditor(e);
+    props_().setProperty('ALLOWED_EMAILS', list.join(','));
+    return list;
+  });
+}
+
+function api_removeUser(email) {
+  var me = auth_();
+  if (!isOwner_(me)) throw new Error('רק מי שהגדיר את האפליקציה יכול להסיר משתמשים.');
+  var e = normEmail(email);
+  if (e === me) throw new Error('אי אפשר להסיר את עצמך.');
+  return withLock_(function () {
+    var list = allowed_().filter(function (x) { return x !== e; });
+    props_().setProperty('ALLOWED_EMAILS', list.join(','));
+    try { ss().removeEditor(e); } catch (err) {}
+    return list;
+  });
+}
+
+function include_(name) { return HtmlService.createHtmlOutputFromFile(name).getContent(); }

@@ -1,0 +1,16 @@
+{
+  "name": "mimifit",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Personal fitness and nutrition coach on Google Apps Script",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test tests/*.test.js",
+    "deploy": "node build.js && node scripts/deploy.js",
+    "deploy:dev": "node build.js && node scripts/deploy.js --push-only",
+    "deploy:check": "node scripts/deploy.js --check"
+  },
+  "devDependencies": {
+    "@google/clasp": "3.4.1"
+  }
+}

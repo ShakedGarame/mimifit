@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body{margin:0;font-family:Heebo,Assistant,Arial,sans-serif;background:#f3f7f4;color:#17322a;text-align:center}
+  main{max-width:420px;margin:auto;padding:48px 20px}
+  h1{font-size:26px;margin:12px 0}
+  p{line-height:1.7;font-size:16px;color:#3c5a50}
+  button{margin-top:18px;padding:15px 30px;font-size:17px;font-weight:700;border:0;border-radius:14px;background:#1f7a5a;color:#fff;cursor:pointer}
+  button[disabled]{opacity:.6}
+  .err{color:#b3261e;margin-top:14px}
+  .logo{width:88px;height:88px}
+</style>
+</head>
+<body>
+<main>
+  <!--LOGO-->
+  <h1>ברוכים הבאים ל<?= appName ?></h1>
+  <p>זו הפעם הראשונה שהאפליקציה נפתחת. מי שלוחץ כאן הופך לבעלים שלה: ייווצר גיליון נתונים בגוגל דרייב שלו, ורק הוא יוכל להוסיף משתמשים נוספים.</p>
+  <p>מחובר כרגע: <b dir="ltr"><?= email ?></b></p>
+  <button id="b" onclick="claim()">זה אני, צור את הגיליון</button>
+  <div class="err" id="err"></div>
+</main>
+<script>
+function claim(){
+  var b=document.getElementById('b'); b.disabled=true; b.textContent='יוצר...';
+  google.script.run.withSuccessHandler(function(){ window.top.location.href = <?= url ?>; })
+    .withFailureHandler(function(e){ b.disabled=false; b.textContent='זה אני, צור את הגיליון'; document.getElementById('err').textContent=e.message||e; })
+    .api_claimOwner();
+}
+</script>
+</body>
+</html>

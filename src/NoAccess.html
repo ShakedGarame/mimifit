@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body{margin:0;font-family:Heebo,Assistant,Arial,sans-serif;background:#f3f7f4;color:#17322a;text-align:center}
+  main{max-width:420px;margin:auto;padding:48px 20px}
+  h1{font-size:24px}
+  p{line-height:1.7;font-size:16px;color:#3c5a50}
+  .logo{width:80px;height:80px}
+</style>
+</head>
+<body>
+<main>
+  <!--LOGO-->
+  <h1>אין עדיין גישה</h1>
+  <? if (email) { ?>
+  <p>החשבון <b dir="ltr"><?= email ?></b> עוד לא נוסף ל<?= appName ?>.</p>
+  <p>מי שהגדיר את האפליקציה יכול להוסיף אותו במסך "פרופיל", בחלק "משתמשים".</p>
+  <? } else { ?>
+  <p>לא הצלחתי לזהות את חשבון הגוגל. צריך להיכנס לגוגל בדפדפן ולפתוח שוב.</p>
+  <? } ?>
+</main>
+</body>
+</html>

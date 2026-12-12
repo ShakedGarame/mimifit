@@ -1,0 +1,7 @@
+{
+  "scriptId": "",
+  "deploymentId": "",
+  "execUrl": "",
+  "rootDir": "dist/apps-script",
+  "files": ["appsscript.json", "Code.gs", "Foods.gs", "Index.html", "Setup.html", "NoAccess.html"]
+}

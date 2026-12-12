@@ -1,0 +1,53 @@
+// Fake google.script.run for dist/preview.html: keeps data in memory, starts with demo data.
+(function () {
+  var FOODS = __FOODS__;
+  var today = (function () { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); })();
+  function add(s, n) { var p = s.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2], 12); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  var id = 0;
+  function e(date, meal, time, foodId, name, grams, unit, k, p, c, f, fi) { return { id: 'm' + (++id), date: date, meal: meal, time: time, foodId: foodId, name: name, grams: grams, unit: unit, kcal: k, protein: p, carbs: c, fat: f, fiber: fi, createdAt: date + 'T' + time }; }
+  var db = {
+    profile: { name: 'שקד', sex: 'male', age: 33, weightKg: 84, heightCm: 178, activity: 'moderate', goal: 'lose', rate: 500, pregnant: false, waterGoalMl: '', mealTimes: { breakfast: '08:00', lunch: '13:00', dinner: '19:30', snack: '16:30' }, overrides: {}, fatPct: 30, weekStart: 0 },
+    plan: { '0': { breakfast: { time: '08:00', items: [{ foodId: '1573', name: 'חביתה בלי שמן', grams: 110, unit: 'חביתה (2 ביצים)', kcal: 178, protein: 15.6, carbs: 0.9, fat: 11.9, fiber: 0 }] } } },
+    log: [
+      e(today, 'breakfast', '08:10', '1573', 'חביתה בלי שמן', 110, 'חביתה (2 ביצים)', 178, 15.6, 0.9, 11.9, 0),
+      e(today, 'breakfast', '08:10', '8348', 'לחם מלא', 60, 'פרוסה', 137, 6.3, 24, 1.8, 3.6),
+      e(today, 'breakfast', '08:10', '9704', 'סלט ירקות בלי שמן', 200, 'קערה', 34, 1.6, 6, 0.4, 2.4),
+      e(today, 'lunch', '13:20', '2721', 'אורז לבן, מבושל', 160, 'כוס', 208, 4.3, 44.5, 0.5, 0.6),
+      e(today, 'lunch', '13:20', '825', 'חזה עוף במחבת, בלי שמן', 120, 'נתח', 211, 39.6, 0, 4.4, 0),
+      e(add(today, -1), 'breakfast', '08:00', '494', 'קוטג\' 5%', 250, 'גביע', 238, 27.5, 7.5, 12.5, 0),
+      e(add(today, -1), 'lunch', '13:00', '1955', 'פיתה', 90, 'פיתה', 218, 7.7, 44, 1.2, 2),
+      e(add(today, -1), 'dinner', '19:30', '1298', 'סלמון אפוי בלי שמן', 150, 'נתח', 246, 39.8, 0, 8.6, 0)
+    ],
+    weights: [], water: [{ date: today, ml: 1000 }], foods: []
+  };
+  for (var i = 1; i < 7; i++) db.log.push(e(add(today, -i), 'dinner', '20:00', '2913', 'פיצה', 240, 'משולש', 754 + i * 40, 21, 90, 26, 4));
+  for (var j = 21; j >= 0; j--) db.weights.push({ date: add(today, -j), kg: Math.round((86.2 - (21 - j) * 0.08 + (j % 3) * 0.15) * 10) / 10 });
+  var api = {
+    api_bootstrap: function () {
+      return { email: 'demo@example.com', isOwner: true, appName: APP_NAME, version: APP_VERSION, today: today, users: ['demo@example.com', 'wife@example.com'],
+        profile: db.profile, plan: db.plan, log: db.log, recentIds: ['494', '8348', '825'], weights: db.weights, water: db.water, customFoods: db.foods, foodsVersion: '__FOODS_VERSION__' };
+    },
+    api_getFoods: function () { return FOODS; },
+    api_getLog: function (a, b) { return db.log.filter(function (x) { return x.date >= a && x.date <= b; }); },
+    api_saveProfile: function (p) { db.profile = p; return { ok: true }; },
+    api_addEntries: function (list) { return list.map(function (x) { var y = JSON.parse(JSON.stringify(x)); y.id = 'm' + (++id); db.log.push(y); return y; }); },
+    api_updateEntry: function () { return { ok: true }; },
+    api_deleteEntry: function () { return { ok: true }; },
+    api_savePlan: function (p) { db.plan = p; return { ok: true }; },
+    api_logWeight: function () { return { ok: true }; },
+    api_setWater: function () { return { ok: true }; },
+    api_addFood: function (f) { f.id = 'u' + (++id); f.custom = true; f.mine = true; return f; },
+    api_addUser: function (em) { return ['demo@example.com', 'wife@example.com', em]; },
+    api_removeUser: function (em) { return ['demo@example.com']; }
+  };
+  function runner(ok, bad) {
+    var r = {};
+    r.withSuccessHandler = function (f) { return runner(f, bad); };
+    r.withFailureHandler = function (f) { return runner(ok, f); };
+    Object.keys(api).forEach(function (k) {
+      r[k] = function () { var a = arguments; setTimeout(function () { try { var v = api[k].apply(null, a); ok && ok(JSON.parse(JSON.stringify(v))); } catch (err) { bad && bad(err); } }, 120); };
+    });
+    return r;
+  }
+  window.google = { script: { run: runner() } };
+})();

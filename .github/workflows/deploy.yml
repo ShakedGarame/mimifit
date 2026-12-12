@@ -1,0 +1,81 @@
+# Deploys MimiFit to Google Apps Script after every merge to main that changes the app,
+# keeping the live web-app URL. Can also be run by hand: Actions → Deploy to Apps Script → Run workflow.
+#
+# One-time setup (see README, "Automatic deploy"):
+#   secret   CLASPRC_JSON   contents of ~/.clasprc.json after `npx clasp login` with his personal Google account
+#   variable DEPLOYMENT_ID  optional; only needed if the script has more than one versioned deployment
+name: Deploy to Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'data/foods.tsv'
+      - 'appsscript.json'
+      - 'build.js'
+      - 'scripts/deploy.js'
+      - 'deploy.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'deploy = new live version, dev = editor (/dev) only, check = compare only'
+        type: choice
+        options: [deploy, dev, check]
+        default: deploy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-script-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check credentials are set
+        id: creds
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ]; then
+            echo "::notice::CLASPRC_JSON secret is not set yet, so nothing was deployed. See README, 'Automatic deploy'."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        if: steps.creds.outputs.ready == 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        if: steps.creds.outputs.ready == 'true'
+        run: npm test
+
+      - name: Deploy
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID }}
+          MODE: ${{ github.event.inputs.mode || 'deploy' }}
+        run: |
+          case "$MODE" in
+            dev)   node scripts/deploy.js --push-only ;;
+            check) node scripts/deploy.js --check ;;
+            *)     node scripts/deploy.js ;;
+          esac

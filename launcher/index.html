@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__APP_NAME__</title>
+<meta name="apple-mobile-web-app-title" content="__APP_NAME__">
+<meta name="application-name" content="__APP_NAME__">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#1f7a5a">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  body{margin:0;background:#f4f7f5;color:#15302a;font-family:Heebo,Assistant,Arial,sans-serif;text-align:center}
+  main{max-width:420px;margin:auto;padding:44px 18px}
+  img{width:104px;height:104px;border-radius:24px;box-shadow:0 10px 30px rgba(31,122,90,.25)}
+  h1{font-size:26px;margin:18px 0 6px}
+  .sub{color:#5f7a71;margin:0 0 20px}
+  .box{background:#fff;border-radius:18px;padding:16px 18px;text-align:right;box-shadow:0 6px 20px rgba(20,50,40,.06)}
+  p,li{line-height:1.7;font-size:16px}
+  ol{padding-right:20px;margin:6px 0}
+  a.btn{display:inline-block;margin-top:20px;padding:15px 32px;background:#ff8a3d;color:#fff;border-radius:14px;text-decoration:none;font-weight:700;font-size:17px}
+  .warn{color:#b3261e}
+</style>
+</head>
+<body>
+<main id="m" hidden>
+  <img src="apple-touch-icon.png" alt="">
+  <h1>__APP_NAME__</h1>
+  <p class="sub">המאמן האישי שלך לתזונה ולכושר</p>
+  <div class="box">
+    <p style="margin-top:0"><b>להוספת אייקון למסך הבית:</b></p>
+    <ol>
+      <li><b>אייפון:</b> ב-Safari, כפתור השיתוף ואז "הוספה למסך הבית".</li>
+      <li><b>אנדרואיד:</b> ב-Chrome, שלוש הנקודות ואז "הוספה למסך הבית" או "התקנת אפליקציה".</li>
+    </ol>
+  </div>
+  <a class="btn" id="go" href="#">כניסה</a>
+  <p class="warn" id="nourl" hidden>הקישור לאפליקציה עוד לא הוגדר.</p>
+</main>
+<script>
+  var APP = '__EXEC_URL__';
+  if (APP) document.getElementById('go').href = APP;
+  else { document.getElementById('go').hidden = true; document.getElementById('nourl').hidden = false; }
+  // Opened from the home-screen icon: go straight in. In a normal tab: stay, so "Add to Home Screen" saves this page and its icon.
+  var standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (APP && standalone && !/setup/.test(location.search)) location.replace(APP);
+  else {
+    if (location.search) history.replaceState(null, '', location.pathname);
+    document.getElementById('m').hidden = false;
+  }
+</script>
+</body>
+</html>
