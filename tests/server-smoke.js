@@ -14,7 +14,7 @@ function makeSheet(name) {
 }
 const ss = { sheets: [makeSheet('Sheet1')], editors: [], getSheets() { return this.sheets; }, getId: () => 'SID',
   insertSheet(n) { const s = makeSheet(n); this.sheets.push(s); return s; }, getSheetByName(n) { return this.sheets.find(s => s.name === n) || null; },
-  addEditor(e) { this.editors.push(e); }, removeEditor() {} };
+  addEditor(e) { if (this.failShare) throw new Error('No permission to share'); this.editors.push(e); }, removeEditor() {}, getUrl: () => 'https://sheet' };
 let uuid = 0;
 const ctx = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, setProperties: o => Object.assign(props, o) }) },
@@ -58,7 +58,11 @@ ok(pb.excludes.presets[0] === 'dairy' && pb.pantry.length === 2, 'exclusions and
 user = 'wife@x.com';
 ok(r('doGet({})').file === 'NoAccess', 'wife blocked before added');
 threw = false; try { r('api_bootstrap()'); } catch (e) { threw = true; } ok(threw, 'api blocked for unknown user');
-user = 'owner@x.com'; r(`api_addUser('Wife@X.com')`); ok(ss.editors[0] === 'wife@x.com' && props.ALLOWED_EMAILS === 'owner@x.com,wife@x.com', 'wife added + sheet shared');
+user = 'owner@x.com'; let au = r(`api_addUser('Wife@X.com')`); ok(ss.editors[0] === 'wife@x.com' && props.ALLOWED_EMAILS === 'owner@x.com,wife@x.com', 'wife added + sheet shared');
+ok(au.shared === true && au.users.length === 2, 'add reports shared');
+ss.failShare = true; au = r(`api_addUser('third@x.com')`); ss.failShare = false;
+ok(au.shared === false && au.sheetUrl === 'https://sheet' && /permission/.test(au.error) && props.ALLOWED_EMAILS.indexOf('third@x.com') >= 0, 'share refused: user kept, owner told to share by hand');
+r(`api_removeUser('third@x.com')`);
 user = 'wife@x.com';
 b = r(`api_bootstrap('2026-12-12')`);
 ok(b.profile === null && b.log.length === 0 && !b.isOwner && b.users === null && b.customFoods.length === 1, 'wife sees only her data (+ shared food)');

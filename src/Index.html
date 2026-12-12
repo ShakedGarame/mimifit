@@ -1097,7 +1097,7 @@ function usersCard() {
         : (S.viewAs === u ? '<span class="badge">בצפייה</span>' : '<button class="btn sec small" style="padding:7px 11px" onclick="viewAs(\'' + esc(u) + '\')">צפייה</button>') + (S.viewAs ? '' : '<button class="btn ghost small" style="color:var(--red)" onclick="removeUser(\'' + esc(u) + '\')">הסרה</button>');
       return '<div class="li"><span class="sp" style="min-width:0">' + (name ? '<b>' + esc(name) + '</b><br>' : '') + '<span dir="ltr" class="mut small" style="word-break:break-all">' + esc(u) + '</span></span>' + acts + '</div>';
     }).join('') + '</div>' +
-    (S.viewAs ? '' : '<div class="row" style="margin-top:10px"><input id="newUser" type="email" dir="ltr" placeholder="name@gmail.com" style="flex:1;min-width:0;padding:12px;border:1.5px solid var(--line);border-radius:12px"><button class="btn" onclick="addUser()">הוספה</button></div>' +
+    (S.viewAs ? '' : '<div class="row" style="margin-top:10px"><input id="newUser" type="email" dir="ltr" placeholder="name@gmail.com" style="flex:1;min-width:0;padding:12px;border:1.5px solid var(--line);border-radius:12px"><button class="btn" id="addUserBtn" onclick="addUser()">הוספה</button></div>' + userMsgHtml() +
     '<p class="mut small" style="margin-bottom:0">אחרי ההוספה גוגל שולח מייל על שיתוף הגיליון. שולחים את הקישור לאפליקציה, ובכניסה הראשונה גוגל מבקש אישור.</p>') + '</div>';
 }
 function viewProfileRO() {
@@ -1142,13 +1142,39 @@ function saveProfile() {
   if (first) go('today'); else render();
 }
 function addUser() {
-  var e = document.getElementById('newUser').value.trim().toLowerCase();
-  if (!isValidEmail(e)) { toast('כתובת מייל לא תקינה'); return; }
-  call('api_addUser', e).then(function (list) { S.users = list; render(); toast('נוסף. עכשיו אפשר לשלוח לו את הקישור.'); }).catch(fail);
+  var inp = document.getElementById('newUser'), e = inp.value.trim().toLowerCase();
+  if (!isValidEmail(e)) { setUserMsg('err', 'כתובת המייל לא תקינה. בודקים שאין רווח או אות חסרה.'); return; }
+  if (S.users.indexOf(e) >= 0 && !(S.userMsg && S.userMsg.unshared === e)) { setUserMsg('ok', 'המייל הזה כבר ברשימה.'); return; }
+  var btn = document.getElementById('addUserBtn'); btn.disabled = true; btn.textContent = 'מוסיף...';
+  setUserMsg('wait', 'מוסיף ומשתף את הגיליון. זה יכול לקחת כמה שניות.', true);
+  var done = false;
+  var slow = setTimeout(function () { if (!done) setUserMsg('wait', 'זה לוקח יותר זמן מהרגיל. אפשר לחכות עוד רגע.', true); }, 12000);
+  call('api_addUser', e).then(function (r) {
+    done = true; clearTimeout(slow);
+    S.users = Array.isArray(r) ? r : r.users;
+    if (Array.isArray(r) || r.shared) { S.userMsg = { kind: 'ok', text: 'נוסף ✓ גוגל שלח ל-' + e + ' מייל על שיתוף הגיליון. עכשיו אפשר לשלוח את הקישור לאפליקציה.' }; }
+    else { S.userMsg = { kind: 'warn', unshared: e, url: r.sheetUrl, text: 'נוסף לרשימה, אבל גוגל לא נתן לי לשתף את הגיליון אוטומטית. בלי השיתוף האפליקציה לא תעבוד אצל המשתמש החדש. פותחים את הגיליון, לוחצים "שיתוף" ומוסיפים את ' + e + ' כעורך.', detail: r.error }; }
+    render();
+  }).catch(function (err) {
+    done = true; clearTimeout(slow);
+    btn.disabled = false; btn.textContent = 'הוספה';
+    setUserMsg('err', 'ההוספה לא הצליחה: ' + ((err && err.message) || String(err) || 'שגיאה לא ידועה'));
+  });
+}
+function setUserMsg(kind, text, keepBtn) {
+  S.userMsg = { kind: kind, text: text };
+  var el = document.getElementById('userMsg'); if (el) el.outerHTML = userMsgHtml(); else if (!keepBtn) render();
+}
+function userMsgHtml() {
+  var m = S.userMsg; if (!m) return '<div id="userMsg"></div>';
+  var color = m.kind === 'err' ? 'var(--red)' : m.kind === 'warn' ? 'var(--o)' : m.kind === 'ok' ? 'var(--g)' : 'var(--mut)';
+  return '<div id="userMsg" role="status" style="margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--bg);line-height:1.6;font-size:14px;color:' + color + '">' + esc(m.text) +
+    (m.url ? '<br><a href="' + esc(m.url) + '" target="_blank" rel="noopener" style="font-weight:700;color:var(--g)">פתיחת הגיליון לשיתוף</a>' : '') +
+    (m.detail ? '<div class="mut small" dir="auto" style="margin-top:4px;word-break:break-word">' + esc(m.detail) + '</div>' : '') + '</div>';
 }
 function removeUser(e) {
   if (!confirm('להסיר את ' + e + '? הנתונים שלו נשארים בגיליון.')) return;
-  call('api_removeUser', e).then(function (list) { S.users = list; render(); }).catch(fail);
+  call('api_removeUser', e).then(function (list) { S.users = list; S.userMsg = null; render(); }).catch(fail);
 }
 
 // Back to the app after a while (the home-screen app stays open in the background): save a note in progress,

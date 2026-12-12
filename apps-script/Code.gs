@@ -985,14 +985,18 @@ function api_addUser(email) {
   if (!isOwner_(me)) throw new Error('רק מי שהגדיר את האפליקציה יכול להוסיף משתמשים.');
   var e = normEmail(email);
   if (!isValidEmail(e)) throw new Error('כתובת המייל לא תקינה.');
-  return withLock_(function () {
-    var list = allowed_();
-    if (list.indexOf(e) < 0) list.push(e);
-    // The new user reads and writes the sheet as themselves, so they need edit access to it.
-    ss().addEditor(e);
-    props_().setProperty('ALLOWED_EMAILS', list.join(','));
-    return list;
+  var list = withLock_(function () {
+    var l = allowed_();
+    if (l.indexOf(e) < 0) l.push(e);
+    props_().setProperty('ALLOWED_EMAILS', l.join(','));
+    return l;
   });
+  // The new user reads and writes the sheet as themselves, so they need edit access to it.
+  // If Google refuses to share it from here, the user is still on the list and the owner shares the sheet by hand.
+  var shared = true, error = '', url = '';
+  try { url = ss().getUrl(); } catch (err) {}
+  try { ss().addEditor(e); } catch (err) { shared = false; error = String((err && err.message) || err); }
+  return { users: list, shared: shared, sheetUrl: url, error: error };
 }
 
 function api_removeUser(email) {

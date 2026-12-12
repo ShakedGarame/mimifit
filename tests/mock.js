@@ -57,7 +57,7 @@
     api_logWeight: function () { return { ok: true }; },
     api_setWater: function () { return { ok: true }; },
     api_addFood: function (f) { f.id = 'u' + (++id); f.custom = true; f.mine = true; db.foods.unshift(f); return f; },
-    api_addUser: function (em) { return ['demo@example.com', 'wife@example.com', em]; },
+    api_addUser: function (em) { return { users: ['demo@example.com', 'wife@example.com', em], shared: !/noshare/.test(em), sheetUrl: 'https://docs.google.com/spreadsheets/d/demo/edit', error: /noshare/.test(em) ? 'demo: sharing refused' : '' }; },
     api_removeUser: function (em) { return ['demo@example.com']; }
   };
   function runner(ok, bad) {
