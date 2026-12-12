@@ -1,0 +1,58 @@
+// Runs the built Code.gs against fake Apps Script services: node tests/server-smoke.js dist/apps-script
+const fs = require('fs'), vm = require('vm');
+const dir = process.argv[2];
+let user = 'owner@x.com'; const props = {};
+function makeSheet(name) {
+  const data = [];
+  return { name, data, getName: () => name, setName(n) { this.name = n; return this; },
+    getRange(r, c, nr, nc) { const self = this; return {
+      setValues(v) { for (let i = 0; i < v.length; i++) data[r - 1 + i] = v[i].slice(); return this; },
+      getValues() { return data.slice(r - 1, r - 1 + nr).map(x => x.map(v => typeof v === 'string' && v[0] === "'" ? v.slice(1) : v)); },
+      setFontWeight() { return this; } }; },
+    getLastRow: () => data.length, appendRow(row) { data.push(row.slice()); }, deleteRow(n) { data.splice(n - 1, 1); },
+    setFrozenRows() {}, setRightToLeft() {} };
+}
+const ss = { sheets: [makeSheet('Sheet1')], editors: [], getSheets() { return this.sheets; }, getId: () => 'SID',
+  insertSheet(n) { const s = makeSheet(n); this.sheets.push(s); return s; }, getSheetByName(n) { return this.sheets.find(s => s.name === n) || null; },
+  addEditor(e) { this.editors.push(e); }, removeEditor() {} };
+let uuid = 0;
+const ctx = {
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, setProperties: o => Object.assign(props, o) }) },
+  Session: { getActiveUser: () => ({ getEmail: () => user }) },
+  SpreadsheetApp: { create: () => ss, openById: () => ss },
+  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  Utilities: { getUuid: () => 'uuid-' + (++uuid) + '-xxxxxxxx', formatDate: (d, tz, f) => f.indexOf('HH') > 0 ? '2026-12-12T18:00:00' : '2026-12-12' },
+  HtmlService: { createTemplateFromFile: n => ({ evaluate() { return { setTitle() { return this; }, addMetaTag() { return this; }, setXFrameOptionsMode() { return this; }, file: n }; } }), XFrameOptionsMode: { DEFAULT: 1 } },
+  ScriptApp: { getService: () => ({ getUrl: () => 'https://exec' }) }, console
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(dir + '/Code.gs', 'utf8') + '\n' + fs.readFileSync(dir + '/Foods.gs', 'utf8'), ctx);
+const r = c => vm.runInContext(c, ctx);
+const ok = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 1; } else console.log('ok', m); };
+ok(r('doGet({})').file === 'Setup', 'setup page before owner');
+r('api_claimOwner()');
+ok(props.OWNER_EMAIL === 'owner@x.com' && props.SHEET_ID === 'SID', 'owner claimed');
+ok(r('doGet({})').file === 'Index', 'owner gets app');
+r(`api_saveProfile({sex:'male',age:30,weightKg:80,heightCm:178})`);
+const added = r(`api_addEntries([{date:'2026-12-12',meal:'lunch',time:'13:00',foodId:'825',name:'חזה',grams:120,kcal:211,protein:39.6}])`);
+ok(added[0].id && added[0].date === '2026-12-12' && added[0].time === '13:00', 'entry added');
+r(`api_updateEntry(Object.assign(${JSON.stringify(added[0])},{grams:150}))`);
+r(`api_logWeight('2026-12-12',80.5)`); r(`api_setWater('2026-12-12',750)`); r(`api_setWater('2026-12-12',1000)`);
+r(`api_savePlan({'0':{breakfast:{time:'08:00',items:[]}}})`);
+const f = r(`api_addFood({name:'=HACK',kcal:100,shared:true})`);
+ok(f.name === "'=HACK", 'formula-looking name escaped');
+let b = r(`api_bootstrap('2026-12-12')`);
+ok(b.profile.age === 30 && b.log.length === 1 && b.log[0].grams === 150 && b.weights[0].kg === 80.5 && b.water.length === 1 && b.water[0].ml === 1000 && b.customFoods.length === 1 && b.isOwner && b.users.length === 1 && b.recentIds[0] === '825', 'bootstrap has everything');
+ok(r('api_getFoods()').split('\n').length > 4000, 'foods served');
+user = 'wife@x.com';
+ok(r('doGet({})').file === 'NoAccess', 'wife blocked before added');
+let threw = false; try { r('api_bootstrap()'); } catch (e) { threw = true; } ok(threw, 'api blocked for unknown user');
+user = 'owner@x.com'; r(`api_addUser('Wife@X.com')`); ok(ss.editors[0] === 'wife@x.com' && props.ALLOWED_EMAILS === 'owner@x.com,wife@x.com', 'wife added + sheet shared');
+user = 'wife@x.com';
+b = r(`api_bootstrap('2026-12-12')`);
+ok(b.profile === null && b.log.length === 0 && !b.isOwner && b.users === null && b.customFoods.length === 1, 'wife sees only her data (+ shared food)');
+threw = false; try { r(`api_addUser('x@y.com')`); } catch (e) { threw = true; } ok(threw, 'only owner adds users');
+threw = false; try { r(`api_deleteEntry('${added[0].id}')`); } catch (e) {} 
+user = 'owner@x.com'; ok(r(`api_bootstrap('2026-12-12')`).log.length === 1, "wife can't delete owner's entry");
+r(`api_deleteEntry('${added[0].id}')`); ok(r(`api_bootstrap('2026-12-12')`).log.length === 0, 'owner deletes own entry');
+r(`api_logWeight('2026-12-12',null)`); ok(r(`api_bootstrap('2026-12-12')`).weights.length === 0, 'weight deleted');
