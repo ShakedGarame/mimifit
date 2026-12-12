@@ -29,7 +29,9 @@ fs.copyFileSync(path.join(root, 'appsscript.json'), path.join(as, 'appsscript.js
 
 // preview: fake server + all foods inline
 const mock = rd('tests/mock.js').replace('__FOODS__', () => JSON.stringify(foodLines)).replace('__FOODS_VERSION__', foodsVersion);
-fs.writeFileSync(path.join(root, 'dist', 'preview.html'), index.replace('<!--LIB-->', '').replace('<script>\n' + lib, () => '<script>\n' + mock + '\n</script>\n<script>\n' + lib));
+const previewHead = '<title>' + appName + ' · תצוגה מקדימה</title>\n<meta name="claude:search" content="תצוגה מקדימה של אפליקציית תזונה וכושר אישית בעברית, עם נתוני דוגמה. רושמים ארוחות, רואים טבעת קלוריות וחלבון, מתכננים שבוע, עוקבים אחרי משקל ומקבלים טיפים. מעקב קלוריות, יומן אוכל.">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n';
+const previewNote = '<div style="background:#fff1e6;color:#7a3e12;text-align:center;font-size:13px;padding:6px 10px">תצוגה מקדימה עם נתוני דוגמה. שום דבר לא נשמר.</div>\n';
+fs.writeFileSync(path.join(root, 'dist', 'preview.html'), index.replace('<meta charset="utf-8">', m => m + '\n' + previewHead).replace('<body>', b => b + '\n' + previewNote).replace('<script>\n' + lib, () => '<script>\n' + mock + '\n</script>\n<script>\n' + lib));
 
 // launcher (GitHub Pages from /docs)
 const docs = path.join(root, 'docs'); fs.mkdirSync(docs, { recursive: true });

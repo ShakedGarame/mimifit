@@ -22,13 +22,29 @@
   };
   for (var i = 1; i < 7; i++) db.log.push(e(add(today, -i), 'dinner', '20:00', '2913', 'פיצה', 240, 'משולש', 754 + i * 40, 21, 90, 26, 4));
   for (var j = 21; j >= 0; j--) db.weights.push({ date: add(today, -j), kg: Math.round((86.2 - (21 - j) * 0.08 + (j % 3) * 0.15) * 10) / 10 });
+  db.notes = [{ date: today, text: 'אימון כוח בבוקר, 45 דקות. ישנתי 7 שעות.' }, { date: add(today, -2), text: 'יום עמוס, אכלתי מאוחר.' }];
+  // A second demo user, so the owner's "view" button has someone to show.
+  var other = {
+    profile: { name: 'נועה', sex: 'female', age: 31, weightKg: 62, heightCm: 165, activity: 'light', goal: 'maintain', rate: 300, pregnant: false, waterGoalMl: '', mealTimes: {}, overrides: {}, fatPct: 30, weekStart: 0 },
+    plan: {}, weights: [{ date: add(today, -7), kg: 62.4 }, { date: today, kg: 62.1 }], water: [{ date: today, ml: 1500 }],
+    notes: [{ date: today, text: 'הליכה של שעה.' }],
+    log: [e(today, 'breakfast', '07:45', '494', 'קוטג\' 5%', 250, 'גביע', 238, 27.5, 7.5, 12.5, 0), e(add(today, -1), 'lunch', '12:30', '825', 'חזה עוף במחבת, בלי שמן', 120, 'נתח', 211, 39.6, 0, 4.4, 0)]
+  };
+  var OTHER = 'wife@example.com';
+  function who(as) { return as === OTHER ? other : db; }
   var api = {
-    api_bootstrap: function () {
-      return { email: 'demo@example.com', isOwner: true, appName: APP_NAME, version: APP_VERSION, today: today, users: ['demo@example.com', 'wife@example.com'],
-        profile: db.profile, plan: db.plan, log: db.log, recentIds: ['494', '8348', '825'], weights: db.weights, water: db.water, customFoods: db.foods, foodsVersion: '__FOODS_VERSION__' };
+    api_bootstrap: function (date, as) {
+      var u = who(as);
+      return { email: 'demo@example.com', viewing: as === OTHER ? OTHER : null, isOwner: true, appName: APP_NAME, version: APP_VERSION, today: today, users: ['demo@example.com', OTHER],
+        userNames: { 'demo@example.com': 'שקד', 'wife@example.com': 'נועה' },
+        profile: u.profile, plan: u.plan, log: u.log, recentIds: ['494', '8348', '825'], weights: u.weights, water: u.water, notes: u.notes, customFoods: db.foods, foodsVersion: '__FOODS_VERSION__' };
     },
     api_getFoods: function () { return FOODS; },
-    api_getLog: function (a, b) { return db.log.filter(function (x) { return x.date >= a && x.date <= b; }); },
+    api_getRange: function (a, b, as) {
+      var u = who(as), f = function (x) { return x.date >= a && x.date <= b; };
+      return { log: u.log.filter(f), notes: u.notes.filter(f), water: u.water.filter(f) };
+    },
+    api_saveNote: function (d, t) { db.notes = db.notes.filter(function (x) { return x.date !== d; }); if (String(t).trim()) db.notes.push({ date: d, text: t }); return { ok: true }; },
     api_saveProfile: function (p) { db.profile = p; return { ok: true }; },
     api_addEntries: function (list) { return list.map(function (x) { var y = JSON.parse(JSON.stringify(x)); y.id = 'm' + (++id); db.log.push(y); return y; }); },
     api_updateEntry: function () { return { ok: true }; },

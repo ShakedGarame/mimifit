@@ -2,7 +2,7 @@
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.0.0';
+var APP_VERSION = '1.1.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
@@ -20,12 +20,13 @@ var ACTIVITY = [
 ];
 
 var GOALS = [
-  { key: 'lose', label: 'ירידה במשקל' },
-  { key: 'maintain', label: 'שמירה על המשקל' },
-  { key: 'gain', label: 'עלייה במסת שריר' }
+  { key: 'lose', label: 'ירידה' },
+  { key: 'maintain', label: 'שמירה' },
+  { key: 'gain', label: 'עלייה במסה' }
 ];
 
 var DAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+var DAY_SHORT = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
 function round_(x, d) { var m = Math.pow(10, d || 0); return Math.round(x * m) / m; }
 function clamp_(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
@@ -368,6 +369,6 @@ if (typeof module !== 'undefined') {
     nutrientsFor: nutrientsFor, sumEntries: sumEntries, byMeal: byMeal, toISO: toISO, fromISO: fromISO, addDays: addDays,
     weekStartOf: weekStartOf, weekDates: weekDates, normalizeHe: normalizeHe, searchFoods: searchFoods, parseFoods: parseFoods,
     weightTrend: weightTrend, coachTips: coachTips, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
-    weekSummary: weekSummary, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate
+    weekSummary: weekSummary, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
   };
 }

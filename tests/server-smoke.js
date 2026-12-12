@@ -54,5 +54,24 @@ ok(b.profile === null && b.log.length === 0 && !b.isOwner && b.users === null &&
 threw = false; try { r(`api_addUser('x@y.com')`); } catch (e) { threw = true; } ok(threw, 'only owner adds users');
 threw = false; try { r(`api_deleteEntry('${added[0].id}')`); } catch (e) {} 
 user = 'owner@x.com'; ok(r(`api_bootstrap('2026-12-12')`).log.length === 1, "wife can't delete owner's entry");
+// notes + admin view
+user = 'wife@x.com';
+r(`api_saveProfile({name:'W',sex:'female',age:30,weightKg:60,heightCm:165,activity:'light',goal:'maintain',rate:300})`);
+r(`api_addEntries([{date:'2026-12-11',meal:'lunch',time:'12:00',foodId:'1',name:'Rice',grams:100,kcal:130,protein:3,carbs:28,fat:0,fiber:0}])`);
+r(`api_saveNote('2026-12-11','=bad first line\\nsecond')`);
+b = r(`api_bootstrap('2026-12-12')`);
+ok(b.notes.length === 1 && b.notes[0].date === '2026-12-11' && b.viewing === null, 'wife note saved');
+threw = false; try { r(`api_bootstrap('2026-12-12','owner@x.com')`); } catch (e) { threw = true; } ok(threw, 'non-owner cannot view others');
+threw = false; try { r(`api_getRange('2026-12-01','2026-12-31','owner@x.com')`); } catch (e) { threw = true; } ok(threw, 'non-owner cannot read range of others');
+user = 'owner@x.com';
+b = r(`api_bootstrap('2026-12-12','wife@x.com')`);
+ok(b.viewing === 'wife@x.com' && b.email === 'owner@x.com' && b.profile.name === 'W' && b.log.length === 1 && b.notes.length === 1 && b.userNames['wife@x.com'] === 'W', 'owner views wife data');
+let rg = r(`api_getRange('2026-12-10','2026-12-11','wife@x.com')`);
+ok(rg.log.length === 1 && rg.notes.length === 1 && rg.log[0].name === 'Rice', 'owner range for wife');
+ok(r(`api_bootstrap('2026-12-12')`).log.length === 1 && r(`api_bootstrap('2026-12-12')`).notes.length === 0, 'owner own data separate');
+threw = false; try { r(`api_bootstrap('2026-12-12','stranger@x.com')`); } catch (e) { threw = true; } ok(threw, 'owner cannot view a user not in the list');
+r(`api_saveNote('2026-12-12','owner note')`); r(`api_saveNote('2026-12-12','owner note 2')`);
+ok(r(`api_bootstrap('2026-12-12')`).notes.length === 1 && r(`api_bootstrap('2026-12-12')`).notes[0].text === 'owner note 2', 'note upsert');
+r(`api_saveNote('2026-12-12','  ')`); ok(r(`api_bootstrap('2026-12-12')`).notes.length === 0, 'empty note deletes');
 r(`api_deleteEntry('${added[0].id}')`); ok(r(`api_bootstrap('2026-12-12')`).log.length === 0, 'owner deletes own entry');
 r(`api_logWeight('2026-12-12',null)`); ok(r(`api_bootstrap('2026-12-12')`).weights.length === 0, 'weight deleted');

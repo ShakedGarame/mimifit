@@ -10,7 +10,8 @@ var TABS = {
   plan: { name: 'תכנון שבועי', cols: ['email', 'json', 'updatedAt'] },
   weight: { name: 'משקל', cols: ['email', 'date', 'kg'] },
   water: { name: 'מים', cols: ['email', 'date', 'ml'] },
-  foods: { name: 'מאכלים שלי', cols: ['id', 'email', 'name', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'unit', 'unitG', 'shared', 'createdAt'] }
+  foods: { name: 'מאכלים שלי', cols: ['id', 'email', 'name', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'unit', 'unitG', 'shared', 'createdAt'] },
+  notes: { name: 'הערות', cols: ['email', 'date', 'text', 'updatedAt'] }
 };
 
 function props_() { return PropertiesService.getScriptProperties(); }
@@ -122,9 +123,35 @@ function cleanEntry_(e) {
 }
 function str_(s, max) { return String(s === undefined || s === null ? '' : s).replace(/^[=+\-@]/, "'$&").slice(0, max || 200); }
 
+// Whose data a read is for: the caller's own, or, for the owner only, any allowed user's (read-only).
+function target_(me, asEmail) {
+  var as = normEmail(asEmail);
+  if (!as || as === me) return me;
+  if (!isOwner_(me)) throw new Error('רק מי שהגדיר את האפליקציה יכול לצפות בנתונים של משתמשים אחרים.');
+  if (allowed_().indexOf(as) < 0) throw new Error('המשתמש הזה לא ברשימה.');
+  return as;
+}
+
+function rangeFor_(email, from, to) {
+  var inRange = function (r) { return r.email === email && String(r.date) >= from && String(r.date) <= to; };
+  return {
+    log: rows_('log').filter(inRange).map(cleanEntry_),
+    notes: rows_('notes').filter(inRange).map(function (r) { return { date: String(r.date), text: String(r.text) }; }),
+    water: rows_('water').filter(inRange).map(function (r) { return { date: String(r.date), ml: Number(r.ml) }; })
+  };
+}
+
+// Owner only: names from each user's profile, so the users list shows who is who.
+function userNames_() {
+  var out = {};
+  rows_('profile').forEach(function (r) { try { var n = JSON.parse(r.json).name; if (n) out[r.email] = String(n); } catch (e) {} });
+  return out;
+}
+
 // ---------- API ----------
-function api_bootstrap(dateStr) {
-  var email = auth_();
+function api_bootstrap(dateStr, asEmail) {
+  var me = auth_();
+  var email = target_(me, asEmail);
   var date = dateStr || today_();
   var prof = rows_('profile').filter(function (r) { return r.email === email; })[0];
   var profile = prof ? JSON.parse(prof.json) : null;
@@ -135,14 +162,17 @@ function api_bootstrap(dateStr) {
   var recentIds = [];
   recent.forEach(function (r) { if (r.foodId && recentIds.indexOf(String(r.foodId)) < 0 && recentIds.length < 40) recentIds.push(String(r.foodId)); });
   var foods = rows_('foods').filter(function (r) { return r.email === email || r.shared === true || r.shared === 'TRUE'; });
+  var range = rangeFor_(email, from, '9999-12-31');
   return {
-    email: email, isOwner: isOwner_(email), appName: APP_NAME, version: APP_VERSION, today: today_(),
-    users: isOwner_(email) ? allowed_() : null,
+    email: me, viewing: email === me ? null : email, isOwner: isOwner_(me), appName: APP_NAME, version: APP_VERSION, today: today_(),
+    users: isOwner_(me) ? allowed_() : null,
+    userNames: isOwner_(me) ? userNames_() : null,
     profile: profile, plan: plan ? JSON.parse(plan.json) : {},
-    log: log.filter(function (r) { return r.date >= from; }).map(cleanEntry_),
+    log: range.log,
     recentIds: recentIds,
     weights: rows_('weight').filter(function (r) { return r.email === email; }).map(function (r) { return { date: String(r.date), kg: Number(r.kg) }; }),
-    water: rows_('water').filter(function (r) { return r.email === email && r.date >= from; }).map(function (r) { return { date: String(r.date), ml: Number(r.ml) }; }),
+    water: range.water,
+    notes: range.notes,
     customFoods: foods.map(function (r) {
       return { id: String(r.id), name: r.name, kcal: +r.kcal, protein: +r.protein, carbs: +r.carbs, fat: +r.fat, fiber: +r.fiber, unit: r.unit, unitG: +r.unitG, custom: true, mine: r.email === email };
     }),
@@ -150,9 +180,22 @@ function api_bootstrap(dateStr) {
   };
 }
 
-function api_getLog(fromDate, toDate) {
+function api_getRange(fromDate, toDate, asEmail) {
+  var email = target_(auth_(), asEmail);
+  return rangeFor_(email, String(fromDate), String(toDate));
+}
+
+function api_saveNote(date, text) {
   var email = auth_();
-  return rows_('log').filter(function (r) { return r.email === email && r.date >= fromDate && r.date <= toDate; }).map(cleanEntry_);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('תאריך לא תקין');
+  var t = String(text || '').slice(0, 2000);
+  return withLock_(function () {
+    var r = rows_('notes').filter(function (x) { return x.email === email && String(x.date) === date; })[0];
+    if (!t.trim()) { if (r) sheet_('notes').deleteRow(r._row); return { ok: true }; }
+    var o = { email: email, date: textDate_(date), text: str_(t, 2000), updatedAt: now_() };
+    if (r) writeRow_('notes', r._row, o); else append_('notes', o);
+    return { ok: true };
+  });
 }
 
 function api_getFoods() { auth_(); return FOODS_DATA; }
