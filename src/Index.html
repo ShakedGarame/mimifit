@@ -1097,7 +1097,7 @@ function viewProfile() {
     h += '<div class="card"><h2>היעדים שלך</h2>' + (t.ok ? '<div class="stat"><div><b>' + fmt(t.kcal) + '</b><span>קלוריות</span></div><div><b>' + fmt(t.protein) + '</b><span>ג׳ חלבון</span></div><div><b>' + liters(t.waterMl) + '</b><span>ליטר מים</span></div></div><button class="btn ghost link" onclick="go(\'coach\')">איך זה חושב' + chev('left') + '</button>' : '<p class="mut">' + esc(t.message) + '</p>') + '</div>';
   }
   h += usersCard();
-  h += '<div class="card"><h2>אייקון במסך הבית</h2><p class="mut small" style="margin:0;line-height:1.7"><b>אייפון:</b> פותחים את דף ההתקנה ב-Safari, כפתור השיתוף ואז "הוספה למסך הבית".<br><b>אנדרואיד:</b> פותחים את דף ההתקנה ב-Chrome, שלוש הנקודות ואז "הוספה למסך הבית".</p></div>' +
+  h += '<div class="card"><h2>אייקון במסך הבית</h2><p class="mut small" style="margin:0;line-height:1.7">צריך להוסיף מדף ההתקנה ולא מהמסך הזה, אחרת מופיעה אות במקום הלוגו.<br><b>אייפון:</b> פותחים את דף ההתקנה ב-Safari, כפתור השיתוף ואז "הוספה למסך הבית".<br><b>אנדרואיד:</b> פותחים את דף ההתקנה ב-Chrome, שלוש הנקודות ואז "הוספה למסך הבית".</p><a class="btn" style="display:block;text-align:center;margin-top:10px;text-decoration:none" href="https://shakedgarame.github.io/mimifit/" target="_blank" rel="noopener">פתיחת דף ההתקנה</a></div>' +
     '<p class="mut small" style="text-align:center">' + esc(S.boot.appName) + ' · גרסה ' + esc(S.boot.version) + '<br><span dir="ltr">' + esc(S.boot.email) + '</span></p>';
   return h;
 }

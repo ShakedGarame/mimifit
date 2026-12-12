@@ -4,6 +4,9 @@
 //   ALLOWED_EMAILS  comma-separated, the owner plus anyone the owner adds
 //   SHEET_ID        the spreadsheet that holds everyone's data, created in the owner's Drive
 
+// The install page (GitHub Pages). "Add to Home Screen" has to be done from there: iPhone can't read an icon from the app page itself.
+var INSTALL_URL = 'https://shakedgarame.github.io/mimifit/';
+
 var TABS = {
   profile: { name: 'פרופיל', cols: ['email', 'json', 'updatedAt'] },
   log: { name: 'יומן', cols: ['id', 'email', 'date', 'meal', 'time', 'foodId', 'name', 'grams', 'unit', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'createdAt'] },
@@ -45,6 +48,7 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
   try { out.addMetaTag('apple-mobile-web-app-capable', 'yes'); } catch (err) {}
   try { out.addMetaTag('mobile-web-app-capable', 'yes'); } catch (err) {}
+  try { out.setFaviconUrl(INSTALL_URL + 'icon-192.png'); } catch (err) {}
   return out;
 }
 
