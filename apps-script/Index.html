@@ -24,6 +24,7 @@ header.top .who{margin-inline-start:auto;font-size:13px;color:var(--mut)}
 .card{background:var(--card);border-radius:var(--r);padding:16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,50,40,.05),0 6px 20px rgba(20,50,40,.05)}
 .card h2{font-size:17px;margin:0 0 10px;font-weight:700}
 .row{display:flex;align-items:center;gap:10px}
+.row>input,.row>select{min-width:0}
 .sp{flex:1}
 .mut{color:var(--mut)}
 .small{font-size:13px}
@@ -55,8 +56,8 @@ header.top .who{margin-inline-start:auto;font-size:13px;color:var(--mut)}
 .track i{display:block;height:100%;border-radius:99px;transition:width .4s}
 .over i{background:var(--red)!important}
 /* water */
-.cups{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.cup{width:26px;height:32px;border:2px solid var(--w);border-top-width:0;border-radius:0 0 8px 8px;position:relative;background:#fff;padding:0}
+.cups{display:flex;gap:6px;flex-wrap:nowrap;margin-top:6px}.cups.many{flex-wrap:wrap}
+.cup{flex:0 1 26px;min-width:19px;height:32px;border:2px solid var(--w);border-top-width:0;border-radius:0 0 8px 8px;position:relative;background:#fff;padding:0}
 .cup.f{background:linear-gradient(to top,var(--w) 80%,#fff 80%)}
 /* meals */
 .meal-h{display:flex;align-items:center;gap:8px}
@@ -120,6 +121,7 @@ nav.tabs button.on{color:var(--g);font-weight:700}
 .seg button.on{background:#fff;color:var(--g);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .scroll-x{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
 .scroll-x::-webkit-scrollbar{display:none}
+.scroll-x>*{flex:0 0 auto}
 .calc{background:#f6f8f7;border-radius:14px;padding:12px;font-size:14px;line-height:1.8}
 .calc b{font-weight:700}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + var(--safe-b));background:#15302a;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:60;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center}
@@ -161,8 +163,8 @@ body.ro .wonly{display:none!important}
 .day{border-top:1px solid var(--line);padding:12px 0}
 .day:first-of-type{border-top:0;padding-top:2px}
 .day .dh{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:0;text-align:start}
-.day .dh b{font-size:15.5px}
-.day .dh .k{margin-inline-start:auto;font-size:13.5px;color:var(--mut);white-space:nowrap}
+.day .dh b{font-size:15.5px;white-space:nowrap}
+.day .dh .k{margin-inline-start:auto;font-size:13.5px;color:var(--mut);text-align:end;min-width:0}
 .day .dh .k.o{color:var(--o);font-weight:700}
 .day .ml{font-size:13.5px;line-height:1.55;margin-top:5px;color:var(--ink)}
 .day .ml span{color:var(--mut)}
@@ -191,6 +193,7 @@ nav.tabs .navadd:disabled{opacity:.35;box-shadow:none}
 .parts div{display:flex;font-size:13.5px}.parts div span{margin-inline-start:auto;color:var(--mut)}
 .por{display:grid;gap:10px}
 .por .lbl{display:flex;font-size:14px;margin-bottom:3px}
+.por .lbl{gap:8px}
 .por .lbl span{margin-inline-start:auto;color:var(--mut);font-variant-numeric:tabular-nums}
 .chip.no.on{background:#fdecea;border-color:#f3b6b0;color:var(--red);font-weight:700}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
@@ -997,6 +1000,7 @@ function render() {
   var fn = { today: viewToday, week: viewWeek, weight: viewWeight, coach: viewCoach, profile: viewProfile }[S.tab];
   document.getElementById('app').innerHTML = h + fn();
   if (S.tab === 'weight') drawWeightChart();
+  document.querySelectorAll('#app .scroll-x .chip.on').forEach(function (c) { var r = c.parentNode, cr = c.getBoundingClientRect(), rr = r.getBoundingClientRect(); if (cr.left < rr.left) r.scrollLeft -= rr.left - cr.left + 12; else if (cr.right > rr.right) r.scrollLeft += cr.right - rr.right + 12; });
 }
 
 // ===================== data helpers =====================
@@ -1053,7 +1057,7 @@ function viewToday() {
   // water
   var ml = S.water[d] || 0, goal = (t && t.waterMl) || 2500, cups = Math.ceil(goal / 250), full = Math.floor(ml / 250);
   h += '<div class="card"><div class="row"><h2 style="margin:0">מים</h2><span class="mut small">' + full + ' מתוך ' + cups + ' כוסות · ' + liters(ml) + ' ליטר</span><span class="sp"></span>' +
-    '<button class="iconbtn wonly" onclick="addWater(-250)" aria-label="פחות כוס">−</button><button class="iconbtn wonly" onclick="addWater(250)" aria-label="עוד כוס">+</button></div><div class="cups">';
+    '<button class="iconbtn wonly" onclick="addWater(-250)" aria-label="פחות כוס">−</button><button class="iconbtn wonly" onclick="addWater(250)" aria-label="עוד כוס">+</button></div><div class="cups' + (Math.max(cups, full) > 12 ? ' many' : '') + '">';
   for (var i = 0; i < Math.max(cups, full); i++) h += '<button class="cup' + (i < full ? ' f' : '') + '" onclick="setWater(' + ((i + 1) * 250) + ')" aria-label="' + (i + 1) + ' כוסות"></button>';
   h += '</div></div>';
   // meals
@@ -1097,7 +1101,7 @@ function portionsCard(d, entries) {
   var n = function (x) { return String(Math.round(x * 100) / 100); };
   return '<div class="card"><h2>המנות שלי היום</h2><div class="por">' + por.map(function (p) {
     var pct = p.goal ? Math.min(p.have / p.goal * 100, 100) : 0;
-    return '<div><div class="lbl"><b>' + p.label + '</b><span dir="ltr">' + n(p.have) + ' / ' + n(p.goal) + '</span></div><div class="track"><i style="width:' + pct + '%;background:' + p.color + '"></i></div></div>';
+    return '<div><div class="lbl"><b>' + p.label + '</b><span>' + n(p.have) + ' / ' + n(p.goal) + '</span></div><div class="track"><i style="width:' + pct + '%;background:' + p.color + '"></i></div></div>';
   }).join('') + '</div><p class="mut small" style="margin-bottom:0">מנה אצלנו: 20 ג׳ חלבון, 20 ג׳ פחמימות, 10 ג׳ שומן, 100 ג׳ ירקות, 150 ג׳ פרי.</p></div>';
 }
 // Workout of the day: what the weekly plan says, and whether it was done.
@@ -1196,10 +1200,10 @@ function openAdd(meal, opts) {
 // A food was chosen (from search, a new label, or a barcode): add it to the list at home, or go on to the amount.
 function foodChosen(id) { if (A && A.mode === 'pantry') pantryToggle(id); else pickFood(id); }
 function addHTML() {
-  var h = A.mode === 'pantry' ? '<p class="mut small" style="margin:0 0 10px">מחפשים ומקישים על כל מה שיש בבית. מקישים שוב כדי להסיר.</p>' : '<div class="scroll-x" style="margin-bottom:10px">' + MEALS.map(function (m) {
+  var h = A.mode === 'pantry' ? '<p class="mut small" style="margin:0 0 10px">מחפשים ומקישים על כל מה שיש בבית. מקישים שוב כדי להסיר.</p>' : '<div class="row" style="margin-bottom:10px;gap:8px"><div class="scroll-x" style="flex:1;min-width:0;padding-bottom:0">' + MEALS.map(function (m) {
     return '<button class="chip' + (A.meal === m.key ? ' on' : '') + '" onclick="setMeal(\'' + m.key + '\')">' + m.label + '</button>';
-  }).join('') + '<input type="time" value="' + esc(A.time) + '" onchange="A.time=this.value" style="border:1px solid var(--line);border-radius:999px;padding:4px 10px" aria-label="שעה"></div>';
-  h += '<div id="pickArea"><div class="qrow"><input id="q" class="search" placeholder="חיפוש מאכל, למשל: קוטג׳, חזה עוף, לחם" autocomplete="off" oninput="A.q=this.value;runSearch()" value="' + esc(A.q) + '"><button class="iconbtn" onclick="openBarcode()" aria-label="סריקת ברקוד">' + BARCODE_SVG + ' ברקוד</button></div>' +
+  }).join('') + '</div><input type="time" value="' + esc(A.time) + '" onchange="A.time=this.value" style="flex:0 0 auto;border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-size:14px;background:#fff" aria-label="שעה"></div>';
+  h += '<div id="pickArea"><div class="qrow"><input id="q" class="search" placeholder="חיפוש מאכל" autocomplete="off" oninput="A.q=this.value;runSearch()" value="' + esc(A.q) + '"><button class="iconbtn" onclick="openBarcode()" aria-label="סריקת ברקוד">' + BARCODE_SVG + ' ברקוד</button></div>' +
     '<div class="res" id="res"></div>' +
     '<button class="btn ghost block" style="margin-top:8px" onclick="openNewFood()">+ מאכל שלא מופיע (מתווית המוצר)</button></div>';
   return h;
@@ -1678,7 +1682,7 @@ function viewProfile() {
     '<label class="row small" id="p_preg_row" style="margin-bottom:12px' + (p.sex === 'female' ? '' : ';display:none') + '"><input type="checkbox" id="p_pregnant" ' + (p.pregnant ? 'checked' : '') + '> בהריון או מניקה</label>' +
     '<div class="field"><label>רמת פעילות</label><select id="p_activity">' + ACTIVITY.map(function (a) { return '<option value="' + a.key + '"' + (p.activity === a.key ? ' selected' : '') + '>' + a.label + '</option>'; }).join('') + '</select></div>' +
     '<div class="field"><label>מטרה</label><div class="seg" id="p_goal">' + GOALS.map(function (g) { return '<button data-v="' + g.key + '" class="' + (p.goal === g.key ? 'on' : '') + '" onclick="segPick(this)">' + g.label + '</button>'; }).join('') + '</div></div>' +
-    '<div class="field" id="p_rate_row"' + (p.goal === 'maintain' ? ' style="display:none"' : '') + '><label>קצב (קלוריות ביום מתחת או מעל לשמירה)</label><select id="p_rate">' + [250, 300, 400, 500, 600, 750].map(function (r) { return '<option' + (Number(p.rate) === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select><div class="mut small" style="margin-top:4px">לירידה: 300–750 (500 זה בערך חצי קילו בשבוע). לעלייה: 250–400.</div></div>' +
+    '<div class="field" id="p_rate_row"' + (p.goal === 'maintain' ? ' style="display:none"' : '') + '><label>קצב (קלוריות ביום מתחת או מעל לשמירה)</label><select id="p_rate">' + [250, 300, 400, 500, 600, 750].map(function (r) { return '<option' + (Number(p.rate) === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select><div class="mut small" style="margin-top:4px">לירידה כדאי בין 300 ל-750 (500 זה בערך חצי קילו בשבוע). לעלייה כדאי בין 250 ל-400.</div></div>' +
     '</div>';
   h += '<div class="card"><h2>שעות הארוחות</h2><div class="grid2">' + MEALS.map(function (m) { return '<div class="field"><label>' + m.label + '</label><input id="p_mt_' + m.key + '" type="time" value="' + esc(mt[m.key] || m.time) + '"></div>'; }).join('') + '</div>' +
     '<div class="field"><label>השבוע מתחיל ביום</label><select id="p_weekStart"><option value="0"' + (Number(p.weekStart) !== 1 ? ' selected' : '') + '>ראשון</option><option value="1"' + (Number(p.weekStart) === 1 ? ' selected' : '') + '>שני</option></select></div></div>';
