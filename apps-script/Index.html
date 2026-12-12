@@ -1674,11 +1674,13 @@ function viewProfile() {
   if (S.viewAs) return viewProfileRO() + usersCard();
   var p = S.profile || defaultProfile(), o = p.overrides || {}, mt = p.mealTimes || {};
   var h = '';
+  // On first run the body details start empty, so nobody saves sample numbers by mistake.
+  var bv = function (x) { return S.profile ? esc(x) : ''; };
   if (!S.profile) h += '<div class="card"><h2>נעים להכיר!</h2><p class="mut" style="margin:0;line-height:1.7">כמה פרטים, ואחשב לך יעד קלוריות וחלבון. אפשר לשנות הכל בכל רגע.</p></div>';
   h += '<div class="card"><h2>פרטים אישיים</h2>' +
     '<div class="field"><label>שם (לא חובה)</label><input id="p_name" value="' + esc(p.name || '') + '"></div>' +
     '<div class="field"><label>מין</label><div class="seg" id="p_sex"><button data-v="male" class="' + (p.sex !== 'female' ? 'on' : '') + '" onclick="segPick(this)">גבר</button><button data-v="female" class="' + (p.sex === 'female' ? 'on' : '') + '" onclick="segPick(this)">אישה</button></div></div>' +
-    '<div class="grid3"><div class="field"><label>גיל</label><input id="p_age" type="number" inputmode="numeric" value="' + esc(p.age) + '"></div><div class="field"><label>משקל (ק״ג)</label><input id="p_weightKg" type="number" inputmode="decimal" step="0.1" value="' + esc(p.weightKg) + '"></div><div class="field"><label>גובה (ס״מ)</label><input id="p_heightCm" type="number" inputmode="numeric" value="' + esc(p.heightCm) + '"></div></div>' +
+    '<div class="grid3"><div class="field"><label>גיל</label><input id="p_age" type="number" inputmode="numeric" autocomplete="off" placeholder="למשל 35" value="' + bv(p.age) + '"></div><div class="field"><label>משקל (ק״ג)</label><input id="p_weightKg" type="number" inputmode="decimal" step="0.1" autocomplete="off" placeholder="למשל 80" value="' + bv(p.weightKg) + '"></div><div class="field"><label>גובה (ס״מ)</label><input id="p_heightCm" type="number" inputmode="numeric" autocomplete="off" placeholder="למשל 175" value="' + bv(p.heightCm) + '"></div></div>' +
     '<label class="row small" id="p_preg_row" style="margin-bottom:12px' + (p.sex === 'female' ? '' : ';display:none') + '"><input type="checkbox" id="p_pregnant" ' + (p.pregnant ? 'checked' : '') + '> בהריון או מניקה</label>' +
     '<div class="field"><label>רמת פעילות</label><select id="p_activity">' + ACTIVITY.map(function (a) { return '<option value="' + a.key + '"' + (p.activity === a.key ? ' selected' : '') + '>' + a.label + '</option>'; }).join('') + '</select></div>' +
     '<div class="field"><label>מטרה</label><div class="seg" id="p_goal">' + GOALS.map(function (g) { return '<button data-v="' + g.key + '" class="' + (p.goal === g.key ? 'on' : '') + '" onclick="segPick(this)">' + g.label + '</button>'; }).join('') + '</div></div>' +
@@ -1760,14 +1762,19 @@ function segPick(btn) {
 function segVal(id) { var b = document.querySelector('#' + id + ' button.on'); return b ? b.dataset.v : ''; }
 function saveProfile() {
   var v = function (id) { return document.getElementById('p_' + id).value; };
-  var p = Object.assign(S.profile || defaultProfile(), {
+  var p = Object.assign({}, S.profile || defaultProfile(), {
     name: v('name').trim(), sex: segVal('p_sex'), age: +v('age'), weightKg: +v('weightKg'), heightCm: +v('heightCm'),
     pregnant: segVal('p_sex') === 'female' && document.getElementById('p_pregnant').checked,
     activity: v('activity'), goal: segVal('p_goal'), rate: +v('rate'), weekStart: +v('weekStart'), waterGoalMl: v('waterGoalMl') ? +v('waterGoalMl') : '',
     mealTimes: {}, overrides: { kcal: v('o_kcal'), protein: v('o_protein'), fat: v('o_fat'), carbs: v('o_carbs') }
   });
   MEALS.forEach(function (m) { p.mealTimes[m.key] = v('mt_' + m.key) || m.time; });
-  if (!(p.age > 0 && p.weightKg > 0 && p.heightCm > 0)) { toast('צריך גיל, משקל וגובה'); return; }
+  if (!(p.age > 0 && p.weightKg > 0 && p.heightCm > 0)) {
+    toast('צריך למלא גיל, משקל וגובה');
+    var miss = ['age', 'weightKg', 'heightCm'].filter(function (k) { return !(+v(k) > 0); })[0];
+    if (miss) document.getElementById('p_' + miss).focus();
+    return;
+  }
   var first = !S.profile; S.profile = p; recompute();
   var hasW = S.weights.some(function (w) { return w.date === todayISO(); });
   call('api_saveProfile', p).then(function () {
