@@ -82,6 +82,10 @@ header.top .who{margin-inline-start:auto;font-size:13px;color:var(--mut)}
 .wk .col i.p{background:repeating-linear-gradient(45deg,#cfe3da,#cfe3da 4px,#e8f2ed 4px,#e8f2ed 8px)}
 .day .ml.pl{color:var(--mut);font-style:italic}
 .meal-acts .btn{padding:8px 12px;font-size:14px;border-radius:11px}
+.btn.compose{display:block;width:100%;margin-top:8px;background:var(--ol);color:#b4561b;padding:11px 12px;font-size:15px;border-radius:12px}
+.citem{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #edf2ef}
+.citem .n{flex:1;min-width:0}.citem .n b{display:block;font-size:15px}.citem .n small{color:var(--mut);font-size:13px}
+.citem .iconbtn{width:34px;height:34px;flex:none}
 /* coach */
 .tip{display:flex;gap:10px;padding:11px 12px;border-radius:14px;background:#f6f8f7;margin-bottom:8px;line-height:1.55;font-size:15px}
 .tip .ic{font-size:18px;line-height:1.3}
@@ -239,7 +243,7 @@ nav.tabs .navadd:disabled{opacity:.35;box-shadow:none}
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.4.0';
+var APP_VERSION = '1.5.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
@@ -862,6 +866,97 @@ function pantryMeals(opts) {
   return { ok: out.length > 0, reason: out.length ? '' : 'no_fit', options: out, budget: Math.round(budget), proteinTarget: Math.round(pTarget) };
 }
 
+// ---- "compose a meal for me from what's at home", per meal and per day ----
+// Each meal's share of the day. A meal gets its share of what is left, counting only the meals still empty.
+var MEAL_SHARE = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snack: 0.1 };
+var MEAL_MAX = { breakfast: 0.4, lunch: 0.5, dinner: 0.45, snack: 0.12 };
+// opts: {targets:{kcal,protein}, items: the day's eaten + planned items, meal}
+// Returns {kcal, protein, kcalLeft} for this meal (what to add to it).
+function mealBudget(opts) {
+  var t = opts.targets || {}, meal = opts.meal, items = opts.items || [];
+  var other = items.filter(function (e) { return e.meal !== meal; }), mine = items.filter(function (e) { return e.meal === meal; });
+  var so = sumEntries(other), sm = sumEntries(mine);
+  var kLeft = num_(t.kcal) - so.kcal, pLeft = Math.max(0, num_(t.protein) - so.protein);
+  var used = {}; other.forEach(function (e) { used[e.meal] = 1; });
+  var w = 0; Object.keys(MEAL_SHARE).forEach(function (k) { if (k === meal || !used[k]) w += MEAL_SHARE[k]; });
+  var share = (MEAL_SHARE[meal] || 0.25) / Math.max(w, 0.01);
+  var kcal = Math.min(kLeft * share, num_(t.kcal) * (MEAL_MAX[meal] || 0.4)) - sm.kcal;
+  var protein = Math.min(pLeft * share, meal === 'snack' ? 20 : 45) - sm.protein;
+  return { kcal: Math.round(Math.max(0, kcal)), protein: Math.round(Math.max(0, protein)), kcalLeft: Math.round(kLeft - sm.kcal) };
+}
+var BREAKFAST_P_ = /ביצ|חביתה|שקשוקה|יוגורט|קוטג|גבינ|לבן|חלב|טונה|סקיר|גבנ|אשל|ריקוטה|חומוס/;
+var BREAKFAST_C_ = /לחם|פית|שיבולת|קוואקר|גרנולה|קורנפלקס|דגני|טורטי|קרקר|פריכי|לחמני|בייגל|כוסמין/;
+var MAIN_C_ = /אורז|פסטה|ספגטי|תפוח אדמה|תפו״א|תפו"א|בטטה|קוסקוס|בורגול|קינואה|פתיתים|עדשים|שעועית|גרגרי|פירה|תירס|לחם|פית/;
+function roundFood_(f, g) {
+  var u = num_(f.unitG);
+  if (u > 0 && u <= 60 && f.unit) { var st = u >= 40 ? 1 : 2, n = Math.max(1 / st, Math.round(g / u * st) / st); return Math.round(n * u * 10) / 10; }
+  return roundG_(g);
+}
+function pickAt_(list, i) { return list.length ? list[((i % list.length) + list.length) % list.length] : null; }
+// opts: {foods (array or map), pantryIds, isExcluded, meal, kcal, protein, seed}
+// Returns {ok, reason?, items:[{id,name,grams,kcal,...}], totals, combos, skipped}
+function composeMeal(opts) {
+  var byId = {};
+  if (Array.isArray(opts.foods)) opts.foods.forEach(function (f) { byId[String(f.id)] = f; }); else byId = opts.foods || {};
+  var ex = opts.isExcluded || function () { return false; }, skipped = 0;
+  var have = [];
+  (opts.pantryIds || []).forEach(function (id) { var f = byId[String(id)]; if (!f || num_(f.kcal) <= 0) return; if (ex(f)) skipped++; else have.push(f); });
+  if (!have.length) return { ok: false, reason: skipped ? 'all_excluded' : 'empty', items: [], skipped: skipped };
+  var budget = num_(opts.kcal), pT = num_(opts.protein), meal = opts.meal || 'lunch', seed = Math.max(0, Math.floor(num_(opts.seed)));
+  if (budget < 80) return { ok: false, reason: 'no_kcal', items: [], skipped: skipped };
+  var roles = { protein: [], carb: [], veg: [], fruit: [], fat: [], other: [] };
+  have.forEach(function (f) {
+    var r = pantryRole_(f);
+    // Yogurt, cottage and the like count as the protein of a breakfast or a snack even when they are light.
+    if ((meal === 'breakfast' || meal === 'snack') && r === 'other' && BREAKFAST_P_.test(f.name) && num_(f.protein) >= 3) r = 'protein';
+    roles[r].push(f);
+  });
+  if (meal === 'breakfast') {
+    var bp = roles.protein.filter(function (f) { return BREAKFAST_P_.test(f.name); }), bc = roles.carb.filter(function (f) { return BREAKFAST_C_.test(f.name); });
+    if (bp.length) roles.protein = bp;
+    if (bc.length) roles.carb = bc;
+  }
+  var dens = function (a, b) { return b.protein / Math.max(b.kcal, 1) - a.protein / Math.max(a.kcal, 1); };
+  var pref = function (re, want) { return function (a, b) { var x = re.test(a.name) === want ? 0 : 1, y = re.test(b.name) === want ? 0 : 1; return x - y || dens(a, b); }; };
+  roles.protein.sort(meal === 'breakfast' ? pref(BREAKFAST_P_, true) : meal === 'snack' ? dens : pref(BREAKFAST_P_, false));
+  roles.carb.sort(function (a, b) { var re = meal === 'breakfast' ? BREAKFAST_C_ : MAIN_C_; return (re.test(a.name) ? 0 : 1) - (re.test(b.name) ? 0 : 1); });
+  var items = [], used = 0;
+  var add = function (f, g) { if (!f || !(g > 0)) return false; var it = itemFor_(f, g); if (used + it.kcal > budget * 1.08 && items.length) return false; items.push(it); used += it.kcal; return true; };
+  var combos = 1;
+  if (meal === 'snack') {
+    var light = roles.protein.filter(function (f) { return BREAKFAST_P_.test(f.name); });
+    var pool = roles.fruit.concat(light, roles.fat.filter(function (f) { return num_(f.fat) < 80; }), roles.other, roles.carb);
+    if (!pool.length) pool = roles.protein.concat(roles.veg);
+    combos = pool.length;
+    var s = pickAt_(pool, seed), cap = pantryRole_(s) === 'fat' ? 40 : 250;
+    add(s, roundFood_(s, Math.min(budget / num_(s.kcal) * 100, cap)));
+    var rest0 = budget - used;
+    var pool2 = roles.fruit.concat(light);
+    if (rest0 >= 70 && pool2.length) { var s2 = pickAt_(pool2, seed + 1); if (s2 !== s) add(s2, roundFood_(s2, Math.min(rest0 / num_(s2.kcal) * 100, 200))); }
+  } else {
+    var P = roles.protein, C = roles.carb, V = roles.veg;
+    combos = Math.max(P.length, 1) * Math.max(C.length, 1) * Math.max(V.length, 1);
+    var pi = seed % Math.max(P.length, 1), ci = (seed + Math.floor(seed / Math.max(P.length, 1))) % Math.max(C.length, 1);
+    var main = P.length ? P[pi] : null;
+    if (main) add(main, roundFood_(main, clamp_(Math.min(pT / Math.max(num_(main.protein), 0.1) * 100, budget * 0.55 / num_(main.kcal) * 100, num_(main.unitG) > 0 && num_(main.unitG) <= 60 && main.unit ? num_(main.unitG) * 4 : 350), Math.min(budget * 0.3 / num_(main.kcal) * 100, 120), 350)));
+    var vg = meal === 'breakfast' ? 100 : 150;
+    if (V.length) { var v = pickAt_(V, seed); add(v, roundFood_(v, Math.min(vg, Math.max(50, (budget - used) * 0.5 / num_(v.kcal) * 100)))); }
+    if (C.length) {
+      var c = C[ci], room = main ? Math.min(budget * 0.97 - used, budget * (meal === 'breakfast' ? 0.45 : 0.4)) : budget * 0.75 - used;
+      if (room >= 50) add(c, roundFood_(c, Math.min(room / num_(c.kcal) * 100, 300)));
+    }
+    if (!main && !C.length) {
+      var o = pickAt_(roles.other.concat(roles.fruit), seed);
+      if (o) add(o, roundFood_(o, Math.min((budget - used) * 0.7 / num_(o.kcal) * 100, 300)));
+    }
+    var rest = budget - used;
+    if (rest >= 70 && roles.fat.length) { var ft = pickAt_(roles.fat, seed), fcap = num_(ft.fat) >= 80 ? 10 : 30; add(ft, roundFood_(ft, Math.min(rest * 0.5 / num_(ft.kcal) * 100, fcap))); rest = budget - used; }
+    if (rest >= 60 && roles.fruit.length && meal !== 'dinner') { var fr = pickAt_(roles.fruit, seed); add(fr, roundFood_(fr, Math.min(rest / num_(fr.kcal) * 100, 200))); }
+  }
+  if (!items.length) return { ok: false, reason: 'no_fit', items: [], skipped: skipped };
+  return { ok: true, items: items, totals: sumEntries(items), combos: combos, skipped: skipped, budget: Math.round(budget), proteinTarget: Math.round(pT) };
+}
+
 // Plan vs actual. planned: items planned for dates (status '' = still planned, 'eaten' = done with "אכלתי").
 // Counts only days up to today, because a future day can't be done yet.
 function planProgress(planned, dates, today) {
@@ -884,7 +979,7 @@ if (typeof module !== 'undefined') {
     nutrientsFor: nutrientsFor, sumEntries: sumEntries, byMeal: byMeal, toISO: toISO, fromISO: fromISO, addDays: addDays,
     weekStartOf: weekStartOf, weekDates: weekDates, normalizeHe: normalizeHe, searchFoods: searchFoods, parseFoods: parseFoods,
     weightTrend: weightTrend, coachTips: coachTips, EXCLUDE_PRESETS: EXCLUDE_PRESETS, makeExcluder: makeExcluder, produceGroup: produceGroup,
-    portionsFor: portionsFor, dayScore: dayScore, motivationFor: motivationFor, MOTIVATION: MOTIVATION, pantryMeals: pantryMeals, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
+    portionsFor: portionsFor, dayScore: dayScore, motivationFor: motivationFor, MOTIVATION: MOTIVATION, pantryMeals: pantryMeals, composeMeal: composeMeal, mealBudget: mealBudget, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
     weekSummary: weekSummary, planProgress: planProgress, pendingPlanned: pendingPlanned, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
   };
 }
@@ -1162,7 +1257,7 @@ function viewToday() {
     if (!fut && !items.length && !pitems.length && yest.length) acts += '<button class="btn sec" onclick="copyMeal(\'' + m.key + '\')">העתקה מאתמול</button>';
     var tmpl = (((S.plan[String(dow)] || {})[m.key]) || {}).items || [];
     if (!items.length && !pitems.length && tmpl.length) acts += '<button class="btn sec" onclick="planFromTemplate(\'' + m.key + '\')">מהתבנית השבועית (' + fmt(sumEntries(tmpl).kcal) + ' קל׳)</button>';
-    h += '<div class="meal-acts wonly">' + acts + '</div></div>';
+    h += '<div class="meal-acts wonly">' + acts + '</div><button class="btn compose wonly" onclick="openCompose(\'' + m.key + '\')">🏠 הרכב לי ארוחה ממה שיש בבית</button></div>';
   });
   // notes for the day
   var note = S.notes[d] || '';
@@ -1333,6 +1428,75 @@ function currentMeal() {
   return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 18 ? 'snack' : 'dinner';
 }
 
+// ---------- "compose a meal for me from what's at home", per meal, on any day ----------
+var C = null; // {date, meal, seed, budget, r, items}
+function openCompose(meal) {
+  if (S.viewAs || !S.profile) return;
+  C = { date: S.date, meal: meal, seed: 0 };
+  A = { mode: 'compose', meal: meal };
+  composeRun();
+  openSheet('ארוחה ממה שיש בבית · ' + mealOf(meal).label, composeHTML());
+}
+function composeRun() {
+  var t = S.targets, day = entriesOn(C.date).concat(plannedOn(C.date));
+  C.budget = t && t.ok ? mealBudget({ targets: t, items: day, meal: C.meal }) : { kcal: C.meal === 'snack' ? 200 : 550, protein: C.meal === 'snack' ? 10 : 30, kcalLeft: 0 };
+  C.r = composeMeal({ foods: S.foodsById, pantryIds: pantryIds(), isExcluded: S.isExcluded, meal: C.meal, kcal: C.budget.kcal, protein: C.budget.protein, seed: C.seed });
+  C.items = C.r.ok ? C.r.items.map(function (it) { return Object.assign({}, it); }) : [];
+}
+function composeRedraw() { if (A && A.mode === 'compose') document.getElementById('sheetBody').innerHTML = composeHTML(); }
+function composeHTML() {
+  var r = C.r, n = pantryIds().length, today = todayISO();
+  var homeBtn = '<button class="btn ghost block" style="margin-top:6px" onclick="composePantry()">' + (n ? 'עריכת מה יש בבית (' + n + ' מאכלים)' : '+ מה יש לי בבית') + '</button>';
+  var skip = r.skipped ? '<p class="mut small" style="margin:8px 0 0">דילגתי על ' + (r.skipped === 1 ? 'מאכל אחד' : r.skipped + ' מאכלים') + ' מהרשימה שסימנת שאינך אוכל.</p>' : '';
+  if (!r.ok) {
+    var msg = r.reason === 'empty' ? 'עוד אין רשימה של מה שיש בבית. מוסיפים מה יש במקרר ובארון, ואני ארכיב מזה ארוחה לפי מה שנשאר לך ביום.' :
+      r.reason === 'all_excluded' ? 'כל מה שברשימה מסומן אצלך כמאכל שאינך אוכל, אז אין ממה להרכיב.' :
+      r.reason === 'no_kcal' ? 'לפי היעד, כמעט לא נשארו קלוריות לארוחה הזאת ביום הזה' + (C.budget.kcalLeft > 0 ? ' (נשארו ' + fmt(C.budget.kcalLeft) + ' ביום)' : '') + '. אם רעבים, ירקות ומים הם הבחירה הקלה, ואפשר תמיד להוסיף ידנית.' :
+      'לא מצאתי שילוב שמתאים ממה שיש בבית. כדאי להוסיף עוד מאכלים לרשימה.';
+    return '<p style="line-height:1.7;margin-top:0">' + msg + '</p>' + skip + homeBtn;
+  }
+  var tot = sumEntries(C.items);
+  var h = '<p class="mut small" style="margin:0 0 4px;line-height:1.6">לארוחה הזאת: כ-' + fmt(C.budget.kcal) + ' קלוריות' + (C.budget.protein >= 5 ? ' וכ-' + fmt(C.budget.protein) + ' ג׳ חלבון' : '') + ', לפי מה שנשאר ' + (C.date > today ? 'בתכנון של היום הזה' : 'ביום') + '.</p>';
+  h += C.items.map(function (it, i) {
+    var f = S.foodsById[it.id], u = f && f.unitG > 0 && f.unit ? ' (' + fmt(it.grams / f.unitG, 1) + ' ' + esc(f.unit) + ')' : '';
+    return '<div class="citem"><div class="n"><b>' + esc(it.name) + '</b><small>' + fmt(it.grams) + ' ג׳' + u + ' · ' + fmt(it.kcal) + ' קל׳ · ' + fmt(it.protein, 1) + ' ג׳ חלבון</small></div>' +
+      '<button class="iconbtn" onclick="composeStep(' + i + ',-1)" aria-label="פחות">−</button><button class="iconbtn" onclick="composeStep(' + i + ',1)" aria-label="יותר">+</button><button class="iconbtn" onclick="composeDrop(' + i + ')" aria-label="הסרה">✕</button></div>';
+  }).join('');
+  h += '<div class="nut" style="margin-top:12px"><div><b>' + fmt(tot.kcal) + '</b><span>קלוריות</span></div><div><b>' + fmt(tot.protein, 1) + '</b><span>חלבון</span></div><div><b>' + fmt(tot.carbs, 1) + '</b><span>פחמימות</span></div><div><b>' + fmt(tot.fat, 1) + '</b><span>שומן</span></div><div><b>' + fmt(tot.fiber, 1) + '</b><span>סיבים</span></div></div>';
+  if (r.combos > 1) h += '<button class="btn sec block" style="margin-top:12px" onclick="composeAgain()">🔄 הצעה אחרת</button>';
+  if (C.items.length) {
+    if (C.date >= today) h += '<button class="btn o block" style="margin-top:8px" onclick="composeSave(false)">הוספה לתכנון של ' + mealOf(C.meal).label + '</button>';
+    if (C.date <= today) h += '<button class="btn' + (C.date < today ? ' o' : ' sec') + ' block" style="margin-top:8px" onclick="composeSave(true)">אכלתי, לרשום ביומן ✓</button>';
+  }
+  return h + skip + homeBtn + '<p class="mut small" style="margin:8px 0 0">אפשר לשנות כאן כמויות, ואחרי ההוספה גם לערוך כל פריט בנפרד.</p>';
+}
+function composeStep(i, dir) {
+  var it = C.items[i]; if (!it) return;
+  var f = S.foodsById[it.id] || { kcal: it.grams ? it.kcal / it.grams * 100 : 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+  var step = f.unitG >= 15 && f.unitG <= 60 && f.unit ? (f.unitG >= 40 ? f.unitG : f.unitG / 2) : (it.grams >= 200 ? 25 : it.grams >= 100 ? 20 : 10);
+  var g = Math.round((it.grams + dir * step) * 10) / 10;
+  if (g <= 0) { composeDrop(i); return; }
+  var nn = nutrientsFor(f, g);
+  C.items[i] = Object.assign({}, it, { grams: g }, nn);
+  composeRedraw();
+}
+function composeDrop(i) { C.items.splice(i, 1); composeRedraw(); }
+function composeAgain() { C.seed++; composeRun(); composeRedraw(); }
+function composePantry() { S._composeBack = { meal: C.meal, date: C.date }; closeSheet(); openAdd(null, { mode: 'pantry' }); }
+function composeSave(eaten) {
+  if (!C.items.length) return;
+  var d = C.date, meal = C.meal, today = todayISO();
+  var time = eaten && d === today ? nowHHMM() : mealTime(meal);
+  var list = C.items.map(function (it) {
+    var f = S.foodsById[it.id], unit = f && f.unitG > 0 && f.unit && Math.abs(it.grams / f.unitG - Math.round(it.grams / f.unitG * 2) / 2) < 0.01 ? f.unit : '';
+    return { date: d, meal: meal, time: time, foodId: it.id, name: it.name, grams: it.grams, unit: unit, kcal: it.kcal, protein: it.protein, carbs: it.carbs, fat: it.fat, fiber: it.fiber };
+  });
+  closeSheet();
+  if (S.date !== d) S.date = d;
+  if (eaten) addEntries(list, 'נרשם ל' + mealOf(meal).label);
+  else addPlannedItems(list, 'נוסף לתכנון של ' + mealOf(meal).label);
+}
+
 // ===================== ADD / EDIT SHEET =====================
 var A = null; // {mode:'log'|'plan'|'edit', meal, time, food, unitMode, qty, editId, dow}
 function openSheet(title, html) {
@@ -1343,7 +1507,7 @@ function openSheet(title, html) {
 function closeSheet() {
   var wasPantry = A && A.mode === 'pantry';
   document.getElementById('sheet').classList.remove('open'); document.getElementById('sheetBg').classList.remove('open'); A = null;
-  if (wasPantry) render();
+  if (wasPantry) { render(); if (S._composeBack) { var b = S._composeBack; S._composeBack = null; if (b.date === S.date) openCompose(b.meal); } }
 }
 
 function openAdd(meal, opts) {
@@ -1891,7 +2055,7 @@ function viewProfile() {
     h += '<div class="card"><h2>היעדים שלך</h2>' + (t.ok ? '<div class="stat"><div><b>' + fmt(t.kcal) + '</b><span>קלוריות</span></div><div><b>' + fmt(t.protein) + '</b><span>ג׳ חלבון</span></div><div><b>' + liters(t.waterMl) + '</b><span>ליטר מים</span></div></div><button class="btn ghost link" onclick="go(\'coach\')">איך זה חושב' + chev('left') + '</button>' : '<p class="mut">' + esc(t.message) + '</p>') + '</div>';
   }
   h += usersCard();
-  h += '<div class="card"><h2>אייקון במסך הבית</h2><p class="mut small" style="margin:0;line-height:1.7">צריך להוסיף מדף ההתקנה ולא מהמסך הזה, אחרת מופיעה אות במקום הלוגו.<br><b>אייפון:</b> פותחים את דף ההתקנה ב-Safari, כפתור השיתוף ואז "הוספה למסך הבית".<br><b>אנדרואיד:</b> פותחים את דף ההתקנה ב-Chrome, שלוש הנקודות ואז "הוספה למסך הבית".</p><a class="btn" style="display:block;text-align:center;margin-top:10px;text-decoration:none" href="https://shakedgarame.github.io/mimifit/" target="_blank" rel="noopener">פתיחת דף ההתקנה</a></div>' +
+  h += '<div class="card"><h2>אייקון במסך הבית</h2><p class="mut small" style="margin:0;line-height:1.7">צריך להוסיף מדף ההתקנה ולא מהמסך הזה, אחרת מופיעה אות אפורה במקום הלוגו. בדף ההתקנה צריך להופיע בשורת הכתובת <b dir="ltr">shakedgarame.github.io/mimifit</b>.<br><b>אייפון (Safari או Chrome):</b> כפתור השיתוף ואז "הוספה למסך הבית".<br><b>אנדרואיד:</b> ב-Chrome, שלוש הנקודות ואז "הוספה למסך הבית".</p><a class="btn" style="display:block;text-align:center;margin-top:10px;text-decoration:none" href="https://shakedgarame.github.io/mimifit/" target="_blank" rel="noopener">פתיחת דף ההתקנה</a></div>' +
     '<p class="mut small" style="text-align:center">' + esc(S.boot.appName) + ' · גרסה ' + esc(S.boot.version) + '<br><span dir="ltr">' + esc(S.boot.email) + '</span></p>';
   return h;
 }

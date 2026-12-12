@@ -233,6 +233,41 @@ test('pantry meals fit the calories and protein left', () => {
   assert.strictEqual(L.pantryMeals({ foods, pantryIds: ['chk'], kcalLeft: 50 }).reason, 'no_kcal');
 });
 
+test('compose a meal per slot from what is at home', () => {
+  const foods = [
+    F('chk', 'חזה עוף במחבת', 176, 33, 0, 3.7),
+    F('rice', 'אורז לבן, מבושל', 130, 2.7, 28, 0.3),
+    F('bread', 'לחם מלא', 250, 9, 45, 3),
+    F('cuc', 'מלפפון', 15, 0.7, 3, 0.1),
+    F('egg', 'ביצה קשה', 155, 13, 1, 11),
+    F('yog', 'יוגורט 3%', 60, 3.5, 4.7, 3),
+    F('apple', 'תפוח עץ', 52, 0.3, 14, 0.2),
+    F('oil', 'שמן זית', 884, 0, 0, 100)
+  ];
+  const ids = foods.map(f => f.id);
+  const t = { kcal: 2000, protein: 140 };
+  const b = L.mealBudget({ targets: t, items: [], meal: 'lunch' });
+  assert.strictEqual(b.kcal, 700); // 35% of the day when nothing is eaten
+  const b2 = L.mealBudget({ targets: t, items: [{ meal: 'breakfast', kcal: 500, protein: 30 }, { meal: 'lunch', kcal: 700, protein: 40 }], meal: 'dinner' });
+  assert.ok(b2.kcal > 550 && b2.kcal <= 900, String(b2.kcal)); // dinner + snack share the 800 left
+  const r = L.composeMeal({ foods, pantryIds: ids, meal: 'lunch', kcal: b.kcal, protein: b.protein, seed: 0 });
+  assert.ok(r.ok);
+  assert.ok(r.totals.kcal <= b.kcal * 1.08 && r.totals.kcal >= b.kcal * 0.6, String(r.totals.kcal));
+  assert.strictEqual(r.items[0].id, 'chk'); // lunch puts chicken before eggs
+  assert.ok(r.items.some(i => i.id === 'rice'));
+  const br = L.composeMeal({ foods, pantryIds: ids, meal: 'breakfast', kcal: 500, protein: 35, seed: 0 });
+  assert.ok(['egg', 'yog'].indexOf(br.items[0].id) >= 0, br.items[0].id);
+  assert.ok(br.items.some(i => i.id === 'bread'));
+  const other = L.composeMeal({ foods, pantryIds: ids, meal: 'lunch', kcal: 700, protein: 45, seed: 1 });
+  assert.notDeepStrictEqual(other.items.map(i => i.id), r.items.map(i => i.id));
+  const sn = L.composeMeal({ foods, pantryIds: ids, meal: 'snack', kcal: 200, protein: 10, seed: 0 });
+  assert.ok(sn.ok && sn.totals.kcal <= 216);
+  const noDairy = L.composeMeal({ foods, pantryIds: ['yog'], isExcluded: L.makeExcluder({ presets: ['dairy'] }), meal: 'snack', kcal: 200 });
+  assert.strictEqual(noDairy.reason, 'all_excluded');
+  assert.strictEqual(L.composeMeal({ foods, pantryIds: [], meal: 'lunch', kcal: 600 }).reason, 'empty');
+  assert.strictEqual(L.composeMeal({ foods, pantryIds: ids, meal: 'lunch', kcal: 40 }).reason, 'no_kcal');
+});
+
 test('plan vs actual: only days up to today count, eaten items are done', () => {
   const dates = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
   const planned = [

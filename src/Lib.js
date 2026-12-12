@@ -2,7 +2,7 @@
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.4.0';
+var APP_VERSION = '1.5.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
@@ -625,6 +625,97 @@ function pantryMeals(opts) {
   return { ok: out.length > 0, reason: out.length ? '' : 'no_fit', options: out, budget: Math.round(budget), proteinTarget: Math.round(pTarget) };
 }
 
+// ---- "compose a meal for me from what's at home", per meal and per day ----
+// Each meal's share of the day. A meal gets its share of what is left, counting only the meals still empty.
+var MEAL_SHARE = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snack: 0.1 };
+var MEAL_MAX = { breakfast: 0.4, lunch: 0.5, dinner: 0.45, snack: 0.12 };
+// opts: {targets:{kcal,protein}, items: the day's eaten + planned items, meal}
+// Returns {kcal, protein, kcalLeft} for this meal (what to add to it).
+function mealBudget(opts) {
+  var t = opts.targets || {}, meal = opts.meal, items = opts.items || [];
+  var other = items.filter(function (e) { return e.meal !== meal; }), mine = items.filter(function (e) { return e.meal === meal; });
+  var so = sumEntries(other), sm = sumEntries(mine);
+  var kLeft = num_(t.kcal) - so.kcal, pLeft = Math.max(0, num_(t.protein) - so.protein);
+  var used = {}; other.forEach(function (e) { used[e.meal] = 1; });
+  var w = 0; Object.keys(MEAL_SHARE).forEach(function (k) { if (k === meal || !used[k]) w += MEAL_SHARE[k]; });
+  var share = (MEAL_SHARE[meal] || 0.25) / Math.max(w, 0.01);
+  var kcal = Math.min(kLeft * share, num_(t.kcal) * (MEAL_MAX[meal] || 0.4)) - sm.kcal;
+  var protein = Math.min(pLeft * share, meal === 'snack' ? 20 : 45) - sm.protein;
+  return { kcal: Math.round(Math.max(0, kcal)), protein: Math.round(Math.max(0, protein)), kcalLeft: Math.round(kLeft - sm.kcal) };
+}
+var BREAKFAST_P_ = /ביצ|חביתה|שקשוקה|יוגורט|קוטג|גבינ|לבן|חלב|טונה|סקיר|גבנ|אשל|ריקוטה|חומוס/;
+var BREAKFAST_C_ = /לחם|פית|שיבולת|קוואקר|גרנולה|קורנפלקס|דגני|טורטי|קרקר|פריכי|לחמני|בייגל|כוסמין/;
+var MAIN_C_ = /אורז|פסטה|ספגטי|תפוח אדמה|תפו״א|תפו"א|בטטה|קוסקוס|בורגול|קינואה|פתיתים|עדשים|שעועית|גרגרי|פירה|תירס|לחם|פית/;
+function roundFood_(f, g) {
+  var u = num_(f.unitG);
+  if (u > 0 && u <= 60 && f.unit) { var st = u >= 40 ? 1 : 2, n = Math.max(1 / st, Math.round(g / u * st) / st); return Math.round(n * u * 10) / 10; }
+  return roundG_(g);
+}
+function pickAt_(list, i) { return list.length ? list[((i % list.length) + list.length) % list.length] : null; }
+// opts: {foods (array or map), pantryIds, isExcluded, meal, kcal, protein, seed}
+// Returns {ok, reason?, items:[{id,name,grams,kcal,...}], totals, combos, skipped}
+function composeMeal(opts) {
+  var byId = {};
+  if (Array.isArray(opts.foods)) opts.foods.forEach(function (f) { byId[String(f.id)] = f; }); else byId = opts.foods || {};
+  var ex = opts.isExcluded || function () { return false; }, skipped = 0;
+  var have = [];
+  (opts.pantryIds || []).forEach(function (id) { var f = byId[String(id)]; if (!f || num_(f.kcal) <= 0) return; if (ex(f)) skipped++; else have.push(f); });
+  if (!have.length) return { ok: false, reason: skipped ? 'all_excluded' : 'empty', items: [], skipped: skipped };
+  var budget = num_(opts.kcal), pT = num_(opts.protein), meal = opts.meal || 'lunch', seed = Math.max(0, Math.floor(num_(opts.seed)));
+  if (budget < 80) return { ok: false, reason: 'no_kcal', items: [], skipped: skipped };
+  var roles = { protein: [], carb: [], veg: [], fruit: [], fat: [], other: [] };
+  have.forEach(function (f) {
+    var r = pantryRole_(f);
+    // Yogurt, cottage and the like count as the protein of a breakfast or a snack even when they are light.
+    if ((meal === 'breakfast' || meal === 'snack') && r === 'other' && BREAKFAST_P_.test(f.name) && num_(f.protein) >= 3) r = 'protein';
+    roles[r].push(f);
+  });
+  if (meal === 'breakfast') {
+    var bp = roles.protein.filter(function (f) { return BREAKFAST_P_.test(f.name); }), bc = roles.carb.filter(function (f) { return BREAKFAST_C_.test(f.name); });
+    if (bp.length) roles.protein = bp;
+    if (bc.length) roles.carb = bc;
+  }
+  var dens = function (a, b) { return b.protein / Math.max(b.kcal, 1) - a.protein / Math.max(a.kcal, 1); };
+  var pref = function (re, want) { return function (a, b) { var x = re.test(a.name) === want ? 0 : 1, y = re.test(b.name) === want ? 0 : 1; return x - y || dens(a, b); }; };
+  roles.protein.sort(meal === 'breakfast' ? pref(BREAKFAST_P_, true) : meal === 'snack' ? dens : pref(BREAKFAST_P_, false));
+  roles.carb.sort(function (a, b) { var re = meal === 'breakfast' ? BREAKFAST_C_ : MAIN_C_; return (re.test(a.name) ? 0 : 1) - (re.test(b.name) ? 0 : 1); });
+  var items = [], used = 0;
+  var add = function (f, g) { if (!f || !(g > 0)) return false; var it = itemFor_(f, g); if (used + it.kcal > budget * 1.08 && items.length) return false; items.push(it); used += it.kcal; return true; };
+  var combos = 1;
+  if (meal === 'snack') {
+    var light = roles.protein.filter(function (f) { return BREAKFAST_P_.test(f.name); });
+    var pool = roles.fruit.concat(light, roles.fat.filter(function (f) { return num_(f.fat) < 80; }), roles.other, roles.carb);
+    if (!pool.length) pool = roles.protein.concat(roles.veg);
+    combos = pool.length;
+    var s = pickAt_(pool, seed), cap = pantryRole_(s) === 'fat' ? 40 : 250;
+    add(s, roundFood_(s, Math.min(budget / num_(s.kcal) * 100, cap)));
+    var rest0 = budget - used;
+    var pool2 = roles.fruit.concat(light);
+    if (rest0 >= 70 && pool2.length) { var s2 = pickAt_(pool2, seed + 1); if (s2 !== s) add(s2, roundFood_(s2, Math.min(rest0 / num_(s2.kcal) * 100, 200))); }
+  } else {
+    var P = roles.protein, C = roles.carb, V = roles.veg;
+    combos = Math.max(P.length, 1) * Math.max(C.length, 1) * Math.max(V.length, 1);
+    var pi = seed % Math.max(P.length, 1), ci = (seed + Math.floor(seed / Math.max(P.length, 1))) % Math.max(C.length, 1);
+    var main = P.length ? P[pi] : null;
+    if (main) add(main, roundFood_(main, clamp_(Math.min(pT / Math.max(num_(main.protein), 0.1) * 100, budget * 0.55 / num_(main.kcal) * 100, num_(main.unitG) > 0 && num_(main.unitG) <= 60 && main.unit ? num_(main.unitG) * 4 : 350), Math.min(budget * 0.3 / num_(main.kcal) * 100, 120), 350)));
+    var vg = meal === 'breakfast' ? 100 : 150;
+    if (V.length) { var v = pickAt_(V, seed); add(v, roundFood_(v, Math.min(vg, Math.max(50, (budget - used) * 0.5 / num_(v.kcal) * 100)))); }
+    if (C.length) {
+      var c = C[ci], room = main ? Math.min(budget * 0.97 - used, budget * (meal === 'breakfast' ? 0.45 : 0.4)) : budget * 0.75 - used;
+      if (room >= 50) add(c, roundFood_(c, Math.min(room / num_(c.kcal) * 100, 300)));
+    }
+    if (!main && !C.length) {
+      var o = pickAt_(roles.other.concat(roles.fruit), seed);
+      if (o) add(o, roundFood_(o, Math.min((budget - used) * 0.7 / num_(o.kcal) * 100, 300)));
+    }
+    var rest = budget - used;
+    if (rest >= 70 && roles.fat.length) { var ft = pickAt_(roles.fat, seed), fcap = num_(ft.fat) >= 80 ? 10 : 30; add(ft, roundFood_(ft, Math.min(rest * 0.5 / num_(ft.kcal) * 100, fcap))); rest = budget - used; }
+    if (rest >= 60 && roles.fruit.length && meal !== 'dinner') { var fr = pickAt_(roles.fruit, seed); add(fr, roundFood_(fr, Math.min(rest / num_(fr.kcal) * 100, 200))); }
+  }
+  if (!items.length) return { ok: false, reason: 'no_fit', items: [], skipped: skipped };
+  return { ok: true, items: items, totals: sumEntries(items), combos: combos, skipped: skipped, budget: Math.round(budget), proteinTarget: Math.round(pT) };
+}
+
 // Plan vs actual. planned: items planned for dates (status '' = still planned, 'eaten' = done with "אכלתי").
 // Counts only days up to today, because a future day can't be done yet.
 function planProgress(planned, dates, today) {
@@ -647,7 +738,7 @@ if (typeof module !== 'undefined') {
     nutrientsFor: nutrientsFor, sumEntries: sumEntries, byMeal: byMeal, toISO: toISO, fromISO: fromISO, addDays: addDays,
     weekStartOf: weekStartOf, weekDates: weekDates, normalizeHe: normalizeHe, searchFoods: searchFoods, parseFoods: parseFoods,
     weightTrend: weightTrend, coachTips: coachTips, EXCLUDE_PRESETS: EXCLUDE_PRESETS, makeExcluder: makeExcluder, produceGroup: produceGroup,
-    portionsFor: portionsFor, dayScore: dayScore, motivationFor: motivationFor, MOTIVATION: MOTIVATION, pantryMeals: pantryMeals, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
+    portionsFor: portionsFor, dayScore: dayScore, motivationFor: motivationFor, MOTIVATION: MOTIVATION, pantryMeals: pantryMeals, composeMeal: composeMeal, mealBudget: mealBudget, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
     weekSummary: weekSummary, planProgress: planProgress, pendingPlanned: pendingPlanned, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
   };
 }

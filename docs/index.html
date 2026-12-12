@@ -6,13 +6,12 @@
 <title>מימיפיט</title>
 <meta name="apple-mobile-web-app-title" content="מימיפיט">
 <meta name="application-name" content="מימיפיט">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#1f7a5a">
 <meta name="robots" content="noindex">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="https://shakedgarame.github.io/mimifit/apple-touch-icon.png">
+<link rel="apple-touch-icon" href="https://shakedgarame.github.io/mimifit/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="https://shakedgarame.github.io/mimifit/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <style>
   body{margin:0;background:#f4f7f5;color:#15302a;font-family:Heebo,Assistant,Arial,sans-serif;text-align:center}
@@ -25,6 +24,10 @@
   ol{padding-right:20px;margin:6px 0}
   a.btn{display:inline-block;margin-top:20px;padding:15px 32px;background:#ff8a3d;color:#fff;border-radius:14px;text-decoration:none;font-weight:700;font-size:17px}
   .warn{color:#b3261e}
+  .addr{direction:ltr;display:inline-block;background:#e3f3ea;color:#1f7a5a;border-radius:8px;padding:2px 8px;font-weight:700}
+  h2{font-size:17px;margin:14px 0 4px}
+  a.btn.sec{background:#e3f3ea;color:#1f7a5a;font-size:15px;padding:12px 22px}
+  .note{color:#5f7a71;font-size:14px}
 </style>
 </head>
 <body>
@@ -33,24 +36,38 @@
   <h1>מימיפיט</h1>
   <p class="sub">המאמן האישי שלך לתזונה ולכושר</p>
   <div class="box">
-    <p style="margin-top:0"><b>להוספת אייקון למסך הבית:</b></p>
+    <p style="margin-top:0"><b>שלב 1: מוסיפים את האייקון מהדף הזה.</b><br>בשורת הכתובת צריך להופיע <span class="addr">shakedgarame.github.io</span>. אם מופיע script.google.com, האייקון יוצא אפור.</p>
+    <h2>אייפון ב-Safari</h2>
     <ol>
-      <li><b>אייפון:</b> ב-Safari, כפתור השיתוף ואז "הוספה למסך הבית".</li>
-      <li><b>אנדרואיד:</b> ב-Chrome, שלוש הנקודות ואז "הוספה למסך הבית" או "התקנת אפליקציה".</li>
+      <li>לוחצים על כפתור השיתוף (ריבוע עם חץ למעלה).</li>
+      <li>גוללים ובוחרים "הוספה למסך הבית". הלוגו הירוק אמור להופיע בחלון.</li>
+      <li>לוחצים "הוספה".</li>
     </ol>
+    <h2>אייפון ב-Chrome</h2>
+    <ol>
+      <li>לוחצים על כפתור השיתוף שבשורת הכתובת למעלה.</li>
+      <li>בוחרים "הוספה למסך הבית" ולוחצים "הוספה".</li>
+    </ol>
+    <h2>אנדרואיד ב-Chrome</h2>
+    <ol>
+      <li>שלוש הנקודות למעלה, ואז "הוספה למסך הבית".</li>
+    </ol>
+    <p class="note" style="margin-bottom:0">אם כבר יש אייקון אפור עם האות מ׳, כדאי למחוק אותו קודם: לחיצה ארוכה עליו ואז "הסרת אפליקציה".</p>
   </div>
-  <a class="btn" id="go" href="#">כניסה</a>
+  <p class="note" style="margin-top:18px">שלב 2: פותחים מהאייקון החדש, והוא נכנס ישר לאפליקציה.</p>
+  <a class="btn sec" id="go" href="#">כניסה לאפליקציה בלי אייקון</a>
   <p class="warn" id="nourl" hidden>הקישור לאפליקציה עוד לא הוגדר.</p>
 </main>
 <script>
   var APP = 'https://script.google.com/macros/s/AKfycbxWizBgxwX2Nhv3E-XmTFfQJIW-NwAEkeBBAtH5ijXlyje1-T_VqJ10kCI_Y8xC582Ozg/exec';
   if (APP) document.getElementById('go').href = APP;
   else { document.getElementById('go').hidden = true; document.getElementById('nourl').hidden = false; }
-  // Opened from the home-screen icon: go straight in. In a normal tab: stay, so "Add to Home Screen" saves this page and its icon.
-  var standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  if (APP && standalone && !/setup/.test(location.search)) location.replace(APP);
+  // The home-screen icon opens this page with ?app=1 (or as a standalone web app): go straight in.
+  // Opened as a normal page: stay, show the steps, and put ?app=1 in the address so the icon saved from here goes straight in.
+  var q = location.search, standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (APP && !/setup/.test(q) && (standalone || /(^|[?&])app=1/.test(q))) location.replace(APP);
   else {
-    if (location.search) history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', location.pathname + '?app=1');
     document.getElementById('m').hidden = false;
   }
 </script>
