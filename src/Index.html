@@ -283,6 +283,7 @@ header.top .ttl{margin-inline-start:auto;font-size:17px;font-weight:700;color:va
 .mainacts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .mainacts .btn{font-size:17px;padding:12px 8px}
 .mainacts .allbtn{grid-column:1/-1}
+.tgrid{display:flex;flex-direction:column}.taside{display:contents}.tsum{order:1}.tmeals{order:2}.tside{order:3}
 .btn.home{background:var(--ol);color:#a24a12}
 .meal-acts{gap:8px;margin-top:10px}
 .meal-acts .btn{font-size:16px;padding:10px 14px;min-height:48px;border-radius:12px}
@@ -336,8 +337,8 @@ nav.tabs button.on span{background:var(--gl);border-radius:999px;padding:1px 12p
   nav.tabs button:hover{background:#f2f6f4}
   nav.tabs button.on{background:var(--gl)}
   nav.tabs button.on span{background:none;padding:0}
-  .tgrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-areas:"meals sum" "meals side";gap:0 24px;max-width:1180px;margin:0 auto;align-items:start}
-  .tsum{grid-area:sum}.tmeals{grid-area:meals}.tside{grid-area:side}
+  .tgrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0 24px;max-width:1180px;margin:0 auto;align-items:start}
+  .taside{display:block}
   .mealcard{padding:20px 24px}
   .mainacts{display:flex;flex-wrap:wrap;gap:10px}
   .mainacts .btn{flex:0 0 auto;min-width:190px;padding:12px 20px}
@@ -656,7 +657,7 @@ function viewToday() {
   if (S.viewAs) { if (note) side += '<div class="card"><h2>הערות ליום</h2><div class="notetxt" dir="auto">' + esc(note) + '</div></div>'; }
   else side += '<div class="card note"><h2>הערות ליום</h2><textarea id="noteBox" dir="auto" maxlength="2000" placeholder="' + (fut ? 'מה חשוב לזכור ליום הזה...' : 'אימון, שינה, איך הרגשת...') + '" oninput="noteInput(this.value)" onblur="noteSave()">' + esc(note) + '</textarea><div class="st" id="noteSt"></div></div>';
 
-  return h + '<div class="tgrid"><div class="tsum">' + sum + '</div><div class="tmeals">' + meals + '</div><div class="tside">' + side + '</div></div>';
+  return h + '<div class="tgrid"><div class="tmeals">' + meals + '</div><div class="taside"><div class="tsum">' + sum + '</div><div class="tside">' + side + '</div></div></div>';
 }
 // Daily score out of 100 (so far), the line of motivation, and the portion counters.
 function scoreCard(d, entries, isToday) {
