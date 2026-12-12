@@ -2,7 +2,7 @@
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.2.0';
+var APP_VERSION = '1.3.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
@@ -278,25 +278,31 @@ function dailyTip(dateStr) {
 }
 
 // Picks up to n foods that fit the gap: high in the missing nutrient per calorie and fit the calories left.
-function pickFoodsFor(foods, nutrient, gap, kcalLeft, n) {
-  var cands = foods.filter(function (f) { return f.curated && f.unitG > 0 && num_(f[nutrient]) > 0 && !/יבש|לא מבושל|אבקת/.test(f.name); }).map(function (f) {
-    var nn = nutrientsFor(f, f.unitG);
-    return { f: f, portion: nn, density: nn[nutrient] / Math.max(nn.kcal, 1) };
+// opts: {isExcluded: fn(food), pantry: {id: 1}} - excluded foods are never offered, foods at home come first.
+function pickFoodsFor(foods, nutrient, gap, kcalLeft, n, opts) {
+  opts = opts || {};
+  var ex = opts.isExcluded || function () { return false; }, pantry = opts.pantry || {};
+  var cands = foods.filter(function (f) {
+    var home = !!pantry[String(f.id)];
+    return (home || (f.curated && f.unitG > 0)) && num_(f[nutrient]) > 0 && !/יבש|לא מבושל|אבקת/.test(f.name) && !ex(f);
+  }).map(function (f) {
+    var g = f.unitG > 0 ? f.unitG : 100, nn = nutrientsFor(f, g);
+    return { f: f, g: g, portion: nn, home: !!pantry[String(f.id)], density: nn[nutrient] / Math.max(nn.kcal, 1) };
   }).filter(function (x) {
     return x.portion[nutrient] >= (nutrient === 'fiber' ? 2 : 8) && x.portion.kcal <= Math.max(kcalLeft, 150) && x.portion.kcal >= 20;
   });
-  cands.sort(function (a, b) { return b.density - a.density; });
+  cands.sort(function (a, b) { return (b.home - a.home) || (b.density - a.density); });
   var out = [], cats = {};
   for (var i = 0; i < cands.length && out.length < (n || 3); i++) {
-    var c = cands[i];
-    if (cats[c.f.cat] >= 1) continue;
-    cats[c.f.cat] = (cats[c.f.cat] || 0) + 1;
-    out.push({ id: c.f.id, name: c.f.name, unit: c.f.unit, grams: c.f.unitG, amount: c.portion[nutrient], kcal: c.portion.kcal });
+    var c = cands[i], cat = c.home ? 'home' + i : c.f.cat;
+    if (cats[cat] >= 1) continue;
+    cats[cat] = (cats[cat] || 0) + 1;
+    out.push({ id: c.f.id, name: c.f.name, unit: c.f.unitG > 0 ? c.f.unit : '100 גרם', grams: c.g, amount: c.portion[nutrient], kcal: c.portion.kcal, home: c.home });
   }
   return out;
 }
 
-// ctx: {totals, targets, entries, waterMl, hour, foods, date}
+// ctx: {totals, targets, entries, waterMl, hour, foods, date, pick: {isExcluded, pantry}}
 function coachTips(ctx) {
   var tips = [];
   var t = ctx.targets, s = ctx.totals || sumEntries(ctx.entries);
@@ -318,7 +324,7 @@ function coachTips(ctx) {
 
   var pGap = t.protein - s.protein;
   if (pGap > t.protein * (1 - dayPart) * 0.6 + 10 && hour >= 12) {
-    var picks = ctx.foods ? pickFoodsFor(ctx.foods, 'protein', pGap, kcalLeft, 3) : [];
+    var picks = ctx.foods ? pickFoodsFor(ctx.foods, 'protein', pGap, kcalLeft, 3, ctx.pick) : [];
     tips.push({ level: 'action', text: 'חסרים עוד ' + Math.round(pGap) + ' גרם חלבון היום.', picks: picks, nutrient: 'protein' });
   } else if (pGap <= 0 && s.protein > 0) {
     tips.push({ level: 'good', text: 'עמדת ביעד החלבון. כל הכבוד!' });
@@ -328,11 +334,11 @@ function coachTips(ctx) {
     var items = meals[m.key];
     if (!items.length) return;
     var p = sumEntries(items).protein;
-    if (p < 15) tips.push({ level: 'info', text: 'בארוחת ה' + m.label + ' היו רק ' + Math.round(p) + ' גרם חלבון. בפעם הבאה אפשר להוסיף ביצה, קוטג\' או יוגורט.' });
+    if (p < 15) tips.push({ level: 'info', text: 'בארוחת ה' + m.label + ' היו רק ' + Math.round(p) + ' גרם חלבון. בפעם הבאה כדאי להוסיף מקור חלבון.' });
   });
 
   if (hour >= 17 && s.fiber < t.fiber * 0.5) {
-    var fp = ctx.foods ? pickFoodsFor(ctx.foods, 'fiber', t.fiber - s.fiber, kcalLeft, 3) : [];
+    var fp = ctx.foods ? pickFoodsFor(ctx.foods, 'fiber', t.fiber - s.fiber, kcalLeft, 3, ctx.pick) : [];
     tips.push({ level: 'action', text: 'הסיבים נמוכים היום (' + Math.round(s.fiber) + ' מתוך ' + t.fiber + ' גרם). ירקות, קטניות ודגנים מלאים יעזרו.', picks: fp, nutrient: 'fiber' });
   }
 
@@ -369,6 +375,256 @@ function weekSummary(entriesByDate, dates, targets) {
   return { days: days, loggedDays: logged.length, avg: avg, proteinDays: hitProtein };
 }
 
+// ---- foods the user doesn't eat (v1.3) ----
+// Matching is by the food's name only. Each preset lists name words; "=word" means the whole word only,
+// a phrase with a space matches anywhere in the name, any other word matches the start of a word.
+var EXCLUDE_PRESETS = [
+  { key: 'dairy', label: 'חלב ומוצריו', words: ['=חלב', '=חלבי', 'משקה חלב', 'אבקת חלב', 'גבינ', 'קוטג', 'יוגורט', 'יופלה', 'אשל', 'שמנת', 'חמאה', 'בולגרית', 'צפתית', 'מוצרל', 'פרמזן', 'ריקוטה', 'קשקבל', 'צהובה', 'מעדן', 'שוקו', 'גלידה', 'מילקי', 'פודינג', 'קפה הפוך', 'קפוצ', 'לאטה', 'מילקשייק', 'רוגלך', 'עוגת גבינה'] },
+  { key: 'gluten', label: 'גלוטן / חיטה', words: ['לחם', 'לחמני', 'פית', 'לאפה', 'טורטיה', 'חלה', 'בגט', 'בייגל', 'כריך', 'טוסט', 'חיטה', 'קמח', 'פסטה', 'ספגטי', 'מקרוני', 'אטרי', 'פתיתים', 'קוסקוס', 'בורגול', 'פריקה', 'סולת', 'שעורה', 'שיפון', 'כוסמין', 'שיבולת', 'גרנולה', 'קורנפלקס', 'דגני', 'עוגה', 'עוגת', 'עוגי', 'ביסקוויט', 'וופל', 'קרקר', 'בייגלה', 'מאפה', 'בורקס', 'בצק', 'פיצה', 'שניצל', 'קרואסון', 'מלוואח', 'ג׳חנון', 'פנקייק', 'קרפ', 'סופגני', 'רוגלך', 'קציצ', 'בירה'] },
+  { key: 'nuts', label: 'בוטנים ואגוזים', words: ['בוטנ', 'במבה', 'אגוז', 'שקד', 'קשיו', 'פקאן', 'פיסטוק', 'לוז', 'מקדמיה', 'ברזיל', 'נוגט', 'פרלין', 'מרציפן', 'נוטלה', 'ממרח שוקולד'] },
+  { key: 'eggs', label: 'ביצים', words: ['ביצ', 'חביתה', 'שקשוקה', 'מיונז', 'פנקייק', 'חלה'] },
+  { key: 'fish', label: 'דגים', words: ['=דג', 'דגים', 'סלמון', 'טונה', 'סרדין', 'בקלה', 'אמנון', 'דניס', 'לברק', 'מקרל', 'הרינג', 'אנשובי', 'טילפיה', 'מושט', 'בורי', 'לוקוס', 'קרפיון', 'שפרוט', 'פורל', 'סושי', 'נסיכת הנילוס', 'ביקלה'] },
+  { key: 'seafood', label: 'פירות ים', words: ['שרימפס', 'חסילון', 'קלמרי', 'סרטנ', 'לובסטר', 'צדפ', 'תמנון', 'פירות ים'] },
+  { key: 'soy', label: 'סויה', words: ['סויה', 'טופו', 'אדממה', 'מיסו', 'טמפה', 'שניצל תירס'] },
+  { key: 'sesame', label: 'שומשום', words: ['שומשום', 'טחינ', 'חלבה', 'חומוס'] },
+  { key: 'meat', label: 'בשר ועוף', words: ['בשר', 'בקר', 'עוף', 'הודו', 'כבש', 'טלה', 'עגל', 'שניצל', 'קבב', 'המבורגר', 'נקניק', 'פסטרמה', 'סלמי', 'שווארמה', 'כבד', 'קציצ', 'סטייק', 'אנטריקוט', 'צלי', 'פרגי', 'כנפיים', 'שוקיים', 'כרעיים', 'חזה עוף', 'פילה עוף', 'מרגז', 'ג׳חנון בשר'] }
+];
+
+// strip: phrases taken out of the name before matching (soybean oil is not soy protein).
+// unless: phrases that mean the group doesn't apply (פרווה, ללא גלוטן).
+var EXCLUDE_EXTRA = {
+  dairy: { strip: ['חמאת בוטנים', 'חמאת שקדים', 'חמאת קקאו', 'חמאת שומשום'], unless: ['פרווה', 'טבעוני'] },
+  gluten: { unless: ['ללא גלוטן', 'נטול גלוטן'] },
+  nuts: { strip: ['אגוז מוסקט', 'אגוז קוקוס', 'אגוזי קוקוס'] },
+  soy: { strip: ['שמן סויה'] }
+};
+function compileGroup_(words, extra) {
+  var g = { exact: {}, prefix: [], phrase: [], anywhere: [], strip: [], unless: [] };
+  words.forEach(function (r) {
+    if (r.charAt(0) === '=') g.exact[normalizeHe(r.slice(1))] = 1;
+    else if (r.charAt(0) === '~') g.anywhere.push(normalizeHe(r.slice(1)));
+    else if (r.indexOf(' ') >= 0) g.phrase.push(normalizeHe(r));
+    else g.prefix.push(normalizeHe(r));
+  });
+  g.strip = ((extra && extra.strip) || []).map(normalizeHe);
+  g.unless = ((extra && extra.unless) || []).map(normalizeHe);
+  return g;
+}
+function groupHits_(g, name) {
+  var n = name, i, j;
+  for (i = 0; i < g.unless.length; i++) if (n.indexOf(g.unless[i]) >= 0) return false;
+  for (i = 0; i < g.strip.length; i++) n = n.split(g.strip[i]).join(' ');
+  var words = n.split(' ');
+  for (i = 0; i < words.length; i++) {
+    if (!words[i]) continue;
+    if (g.exact[words[i]]) return true;
+    for (j = 0; j < g.prefix.length; j++) if (g.prefix[j] && words[i].indexOf(g.prefix[j]) === 0) return true;
+  }
+  for (j = 0; j < g.phrase.length; j++) if (g.phrase[j] && n.indexOf(g.phrase[j]) >= 0) return true;
+  for (j = 0; j < g.anywhere.length; j++) if (g.anywhere[j] && n.indexOf(g.anywhere[j]) >= 0) return true;
+  return false;
+}
+// excludes: {presets:['dairy',...], words:['פטריות',...]} -> function(food), true when the food is excluded.
+// Words the user types match anywhere in the name.
+function makeExcluder(excludes) {
+  excludes = excludes || {};
+  var groups = [];
+  (excludes.presets || []).forEach(function (k) {
+    EXCLUDE_PRESETS.forEach(function (p) { if (p.key === k) groups.push(compileGroup_(p.words, EXCLUDE_EXTRA[k])); });
+  });
+  var own = (excludes.words || []).map(function (w) { return String(w || '').trim(); }).filter(Boolean).map(function (w) { return '~' + w; });
+  if (own.length) groups.push(compileGroup_(own));
+  if (!groups.length) return function () { return false; };
+  var cache = {};
+  return function (food) {
+    if (!food || !food.name) return false;
+    var key = String(food.id) + '|' + food.name;
+    if (key in cache) return cache[key];
+    var n = normalizeHe(food.name), hit = false;
+    for (var i = 0; i < groups.length && !hit; i++) hit = groupHits_(groups[i], n);
+    cache[key] = hit;
+    return hit;
+  };
+}
+
+// ---- food groups for portion counting ----
+var VEG_WORDS = ['ירק', 'ירקות', 'עגבני', 'מלפפון', 'גזר', 'חסה', 'כרוב', 'כרובית', 'ברוקולי', 'פלפל', 'קישוא', 'חציל', 'בצל', 'פטרי', 'תרד', 'מנגולד', 'סלק', 'דלעת', 'שעועית ירוקה', 'סלרי', 'צנון', 'קולרבי', 'אספרגוס', 'ארטישוק', 'שומר', 'כרישה', 'עלי בייבי', 'רוקט', 'נבטים'];
+var FRUIT_WORDS = ['פרי', 'פירות', 'תפוח', 'בננ', 'תפוז', 'אגס', 'ענב', 'אבטיח', 'מלון', 'תות', 'אפרסק', 'נקטרינ', 'שזיף', 'קלמנטינ', 'מנדרינ', 'אשכולית', 'מנגו', 'אננס', 'קיווי', 'רימון', 'דובדבן', 'משמש', 'תאנ', 'פפאיה', 'פומלה', 'פומלית', 'אוכמנ', 'פטל', 'ליצ׳י', 'אפרסמון', 'גויאבה'];
+var NOT_PRODUCE = ['מיץ', 'משקה', 'נקטר', 'ריבה', 'עוגה', 'עוגת', 'פאי', 'יוגורט', 'מעדן', 'גלידה', 'שמנת', 'רוטב', 'קטשופ', 'מטוגן', 'צ׳יפס', 'מיובש', 'מסוכר', 'סירופ', 'ממרח', 'בשמן', 'פירה', 'שניצל', 'פשטידה', 'מרק', 'אבקת', 'חטיף', 'סוכריה', 'פלפל שחור', 'פלפל לבן', 'פלפל אנגלי', 'בצל מטוגן', 'תפוח אדמה', 'תפוחי אדמה', 'אדמה'];
+function hasWord_(n, list) {
+  var words = n.split(' ');
+  for (var i = 0; i < list.length; i++) {
+    var w = normalizeHe(list[i]);
+    if (w.indexOf(' ') >= 0) { if (n.indexOf(w) >= 0) return true; continue; }
+    for (var j = 0; j < words.length; j++) if (words[j].indexOf(w) === 0) return true;
+  }
+  return false;
+}
+// 'veg' | 'fruit' | '' for a food or a log entry (by its name; the curated category wins when present)
+var NOT_PRODUCE_FIRST = ['פירות ים', 'תפוח אדמה', 'תפוחי אדמה', 'אבוקדו', 'תירס', 'בטטה', 'זית', 'זיתים', 'קטשופ'];
+function produceGroup(food) {
+  if (!food || !food.name) return '';
+  var n = normalizeHe(food.name);
+  if (hasWord_(n, NOT_PRODUCE_FIRST)) return '';
+  if (food.cat === 'ירקות') return 'veg';
+  if (food.cat === 'פירות') return 'fruit';
+  if (food.cat && food.curated) return '';
+  if (hasWord_(n, NOT_PRODUCE)) return '';
+  // The main ingredient leads the name: "גזר, מבושל" is a vegetable, "גבינה עם פלפלים" is not.
+  var w = n.split(' '), lead = w[0] === 'סלט' || w[0] === 'לקט' ? (w[1] || '') : w[0];
+  var kcal = food.grams === undefined ? num_(food.kcal) : (num_(food.grams) ? num_(food.kcal) / num_(food.grams) * 100 : 0);
+  if (hasWord_(lead, VEG_WORDS) && kcal < 110) return 'veg';
+  if (hasWord_(lead, FRUIT_WORDS) && kcal < 180) return 'fruit';
+  return '';
+}
+
+// Our own portions: protein 20 g, carbs 20 g, fat 10 g, vegetables 100 g, fruit 150 g, a cup of water 250 ml.
+var PORTION = { protein: 20, carbs: 20, fat: 10, veg: 100, fruit: 150, cup: 250 };
+function portionsFor(entries, targets, waterMl, foodsById) {
+  var s = sumEntries(entries || []), veg = 0, fruit = 0;
+  (entries || []).forEach(function (e) {
+    var f = foodsById && foodsById[String(e.foodId)];
+    var g = produceGroup(f ? { name: f.name, cat: f.cat, curated: f.curated, kcal: f.kcal } : e);
+    if (g === 'veg') veg += num_(e.grams); else if (g === 'fruit') fruit += num_(e.grams);
+  });
+  var t = targets && targets.ok ? targets : null, q = function (x) { return Math.round(x * 4) / 4; };
+  return [
+    { key: 'protein', label: 'חלבון', have: q(s.protein / PORTION.protein), goal: t ? Math.round(t.protein / PORTION.protein) : 0, color: 'var(--p)' },
+    { key: 'carbs', label: 'פחמימות', have: q(s.carbs / PORTION.carbs), goal: t ? Math.round(t.carbs / PORTION.carbs) : 0, color: 'var(--c)' },
+    { key: 'fat', label: 'שומן', have: q(s.fat / PORTION.fat), goal: t ? Math.round(t.fat / PORTION.fat) : 0, color: 'var(--f)' },
+    { key: 'veg', label: 'ירקות', have: q(veg / PORTION.veg), goal: 4, color: 'var(--fi)' },
+    { key: 'fruit', label: 'פירות', have: q(fruit / PORTION.fruit), goal: 2, color: 'var(--o)' },
+    { key: 'cups', label: 'כוסות מים', have: Math.floor(num_(waterMl) / PORTION.cup), goal: Math.ceil(((t && t.waterMl) || 2500) / PORTION.cup), color: 'var(--w)' }
+  ];
+}
+
+// ---- daily score out of 100, "so far" ----
+// ctx: {targets, entries, waterMl, portions, workoutDone, plannedWorkout}
+function dayScore(ctx) {
+  var t = ctx.targets;
+  if (!t || !t.ok) return null;
+  var s = sumEntries(ctx.entries || []), parts = [];
+  var kc = s.kcal <= t.kcal * 1.1 ? Math.min(1, s.kcal / t.kcal) : Math.max(0, 1 - (s.kcal / t.kcal - 1.1) / 0.3);
+  parts.push({ key: 'kcal', label: 'קלוריות לפי היעד', max: 30, got: Math.round(30 * kc) });
+  parts.push({ key: 'protein', label: 'חלבון', max: 25, got: Math.round(25 * Math.min(1, s.protein / t.protein)) });
+  var por = ctx.portions || [], vf = 0;
+  por.forEach(function (p) { if (p.key === 'veg' || p.key === 'fruit') vf += Math.min(p.have, p.goal); });
+  parts.push({ key: 'produce', label: 'ירקות ופירות', max: 15, got: Math.round(15 * Math.min(1, vf / 6)) });
+  parts.push({ key: 'water', label: 'מים', max: 15, got: Math.round(15 * Math.min(1, num_(ctx.waterMl) / t.waterMl)) });
+  var mealsLogged = 0, bm = byMeal(ctx.entries || []);
+  MEALS.slice(0, 3).forEach(function (m) { if (bm[m.key].length) mealsLogged++; });
+  parts.push({ key: 'log', label: 'רישום הארוחות', max: 5, got: Math.round(5 * mealsLogged / 3) });
+  var wp = ctx.plannedWorkout, wGot = ctx.workoutDone ? 10 : (wp && wp.type === 'rest' ? 10 : 0);
+  parts.push({ key: 'workout', label: wp && wp.type === 'rest' ? 'יום מנוחה' : 'אימון', max: 10, got: wGot });
+  var score = parts.reduce(function (a, p) { return a + p.got; }, 0);
+  var word = score >= 90 ? 'יום מצוין' : score >= 70 ? 'יום טוב' : score >= 40 ? 'בדרך הנכונה' : 'רק מתחילים';
+  return { score: score, word: word, parts: parts };
+}
+
+// ---- a line of motivation for the day (our own words) ----
+var MOTIVATION = [
+  'לא צריך יום מושלם. צריך עוד יום טוב.',
+  'כל ארוחה היא הזדמנות חדשה. גם אחרי ארוחה פחות טובה.',
+  'עקביות מנצחת שלמות. גם 80% מהזמן זה הרבה.',
+  'הגוף שומע את מה שאתה עושה, לא את מה שאתה מתכנן.',
+  'צעד קטן היום חוסך צעד גדול מחר.',
+  'אף אחד לא נהיה חזק באימון אחד. כולם נהיו חזקים באימון הבא.',
+  'הרישום הוא לא שיפוט. הוא מפה.',
+  'מים, שינה, חלבון. שלושה דברים פשוטים שעושים את רוב העבודה.',
+  'מה שנמדד, משתפר.',
+  'היום לא חייב להיות קל. הוא רק צריך להיות שלך.',
+  'מנוחה היא חלק מהאימון, לא הפסקה ממנו.',
+  'עדיף הליכה של 20 דקות מאימון של שעה שלא קרה.',
+  'המספר על המשקל משתנה כל יום. ההרגלים שלך הם מה שנשאר.',
+  'כשקשה, מקטינים את הצעד. לא עוצרים את הדרך.',
+  'הצלחת של היום בונה את הגוף של חודש הבא.',
+  'אין ארוחה "הרוסה". יש ארוחה הבאה.',
+  'הגרסה שלך מלפני חודש הייתה גאה בך היום.',
+  'משמעת זה לזכור מה אתה רוצה הכי הרבה, לא רק עכשיו.',
+  'כל כוס מים נחשבת.',
+  'התקדמות איטית היא עדיין התקדמות.',
+  'לא סופרים כמה פעמים נפלת, סופרים כמה פעמים חזרת.',
+  'תכנון קטן בבוקר חוסך החלטה קשה בערב.',
+  'חלבון בכל ארוחה. זה כל הסוד.',
+  'הגוף שלך עובד בשבילך כל היום. מגיע לו דלק טוב.',
+  'שבוע טוב בנוי מימים רגילים שעשית בהם את הדבר הנכון.',
+  'אתה לא צריך מוטיבציה כל יום. אתה צריך הרגל.',
+  'לפעמים הניצחון של היום הוא פשוט לרשום מה אכלת.',
+  'ירקות קודם. השאר יסתדר.',
+  'היום הוא יום טוב להתחיל, גם אם הוא יום רביעי.',
+  'מה שתעשה ברוב הימים חשוב יותר ממה שתעשה בימים מיוחדים.'
+];
+function motivationFor(dateStr) {
+  var d = fromISO(dateStr || toISO(new Date()));
+  var start = new Date(d.getFullYear(), 0, 1, 12);
+  var day = Math.round((d - start) / 86400000);
+  return MOTIVATION[(day * 7 + 3) % MOTIVATION.length];
+}
+
+// ---- "what can I eat now from what's at home" ----
+// opts: {foods (array or map), pantryIds, isExcluded, kcalLeft, proteinLeft, mealsLeft, n, maxKcal, maxProtein}
+// A plate: a protein food, vegetables, and a carb that takes at most 40% of the meal's calories.
+// Returns {ok, reason?, options:[{items:[{id,name,unit,grams,kcal,protein,carbs,fat,fiber}], totals}]}
+function pantryRole_(f) {
+  var kcal = Math.max(num_(f.kcal), 1), pk = num_(f.protein) * 4 / kcal, ck = num_(f.carbs) * 4 / kcal;
+  var g = produceGroup(f);
+  if (g === 'veg') return 'veg';
+  if (g === 'fruit') return 'fruit';
+  if (num_(f.protein) >= 8 && pk >= 0.3) return 'protein';
+  if (ck >= 0.5 && num_(f.carbs) >= 10) return 'carb';
+  if (num_(f.fat) * 9 / kcal >= 0.6) return 'fat';
+  return 'other';
+}
+function roundG_(g) { return g >= 50 ? Math.round(g / 10) * 10 : Math.max(5, Math.round(g / 5) * 5); }
+function itemFor_(f, grams) {
+  var n = nutrientsFor(f, grams);
+  return { id: String(f.id), name: f.name, unit: '', grams: grams, kcal: n.kcal, protein: n.protein, carbs: n.carbs, fat: n.fat, fiber: n.fiber };
+}
+function pantryMeals(opts) {
+  var byId = {};
+  if (Array.isArray(opts.foods)) opts.foods.forEach(function (f) { byId[String(f.id)] = f; }); else byId = opts.foods || {};
+  var ex = opts.isExcluded || function () { return false; };
+  var have = (opts.pantryIds || []).map(function (id) { return byId[String(id)]; }).filter(function (f) { return f && num_(f.kcal) > 0 && !ex(f); });
+  if (!have.length) return { ok: false, reason: 'empty', options: [] };
+  var kcalLeft = num_(opts.kcalLeft), mealsLeft = Math.max(1, num_(opts.mealsLeft, 1));
+  if (kcalLeft < 120) return { ok: false, reason: 'no_kcal', options: [] };
+  var budget = clamp_(Math.min(kcalLeft / mealsLeft, num_(opts.maxKcal, Infinity) || Infinity), Math.min(200, kcalLeft), kcalLeft);
+  var pTarget = clamp_(num_(opts.proteinLeft) / mealsLeft, 10, num_(opts.maxProtein, 45) || 45);
+  var roles = { protein: [], carb: [], veg: [], fruit: [], fat: [], other: [] };
+  have.forEach(function (f) { roles[pantryRole_(f)].push(f); });
+  roles.protein.sort(function (a, b) { return b.protein / Math.max(b.kcal, 1) - a.protein / Math.max(a.kcal, 1); });
+  var mains = roles.protein.length ? roles.protein : (roles.carb.length ? roles.carb : roles.other.concat(roles.fat, roles.fruit));
+  var out = [];
+  for (var i = 0; i < mains.length && out.length < (opts.n || 3); i++) {
+    var m = mains[i], items = [], used = 0;
+    if (roles.protein.length) {
+      var g = roundG_(Math.min(pTarget / Math.max(num_(m.protein), 0.1) * 100, budget * 0.6 / num_(m.kcal) * 100, 400));
+      if (g < 20) continue;
+      items.push(itemFor_(m, g));
+    } else {
+      var g0 = roundG_(Math.min(budget * 0.7 / num_(m.kcal) * 100, 300));
+      if (g0 < 20) continue;
+      items.push(itemFor_(m, g0));
+    }
+    used = items[0].kcal;
+    if (roles.veg.length) {
+      var v = roles.veg[i % roles.veg.length], vg = 150;
+      if (used + nutrientsFor(v, vg).kcal <= budget) { items.push(itemFor_(v, vg)); used += items[items.length - 1].kcal; }
+    }
+    if (roles.protein.length && roles.carb.length) {
+      var c = roles.carb[i % roles.carb.length], rest = Math.min(budget * 0.95 - used, budget * 0.4);
+      if (rest >= 60) { var cg = roundG_(Math.min(rest / num_(c.kcal) * 100, 300)); if (cg >= 20) { items.push(itemFor_(c, cg)); used += items[items.length - 1].kcal; } }
+    }
+    if (budget - used >= 80 && roles.fruit.length) {
+      var fr = roles.fruit[i % roles.fruit.length], fg = roundG_(Math.min((budget - used) / num_(fr.kcal) * 100, 200));
+      if (fg >= 50) { items.push(itemFor_(fr, fg)); used += items[items.length - 1].kcal; }
+    }
+    var tot = sumEntries(items);
+    out.push({ items: items, totals: tot });
+  }
+  return { ok: out.length > 0, reason: out.length ? '' : 'no_fit', options: out, budget: Math.round(budget), proteinTarget: Math.round(pTarget) };
+}
+
 function isValidEmail(e) { return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(String(e || '').trim()); }
 function normEmail(e) { return String(e || '').trim().toLowerCase(); }
 
@@ -377,7 +633,8 @@ if (typeof module !== 'undefined') {
     APP_NAME: APP_NAME, MEALS: MEALS, WORKOUTS: WORKOUTS, workoutOf: workoutOf, ACTIVITY: ACTIVITY, GOALS: GOALS, calcBMR: calcBMR, calcTargets: calcTargets,
     nutrientsFor: nutrientsFor, sumEntries: sumEntries, byMeal: byMeal, toISO: toISO, fromISO: fromISO, addDays: addDays,
     weekStartOf: weekStartOf, weekDates: weekDates, normalizeHe: normalizeHe, searchFoods: searchFoods, parseFoods: parseFoods,
-    weightTrend: weightTrend, coachTips: coachTips, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
+    weightTrend: weightTrend, coachTips: coachTips, EXCLUDE_PRESETS: EXCLUDE_PRESETS, makeExcluder: makeExcluder, produceGroup: produceGroup,
+    portionsFor: portionsFor, dayScore: dayScore, motivationFor: motivationFor, MOTIVATION: MOTIVATION, pantryMeals: pantryMeals, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
     weekSummary: weekSummary, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
   };
 }

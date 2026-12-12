@@ -136,3 +136,99 @@ test('email helpers', () => {
   assert.ok(!L.isValidEmail('a@b'));
   assert.strictEqual(L.normEmail(' A@B.com '), 'a@b.com');
 });
+
+// ---- v1.3 ----
+const F = (id, name, kcal, protein, carbs, fat, extra) => Object.assign({ id, name, kcal, protein, carbs, fat, fiber: 0 }, extra || {});
+
+test('exclusions: presets match by word, not by accident', () => {
+  const dairy = L.makeExcluder({ presets: ['dairy'] });
+  assert.ok(dairy(F(1, "קוטג' 5%", 95, 11, 3, 5)));
+  assert.ok(dairy(F(2, 'חלב 3%', 60, 3, 5, 3)));
+  assert.ok(!dairy(F(3, 'אורז לבן, מבושל', 130, 2.7, 28, 0.3)));
+  assert.ok(!dairy(F(4, 'ביצה, חלבון', 52, 11, 0.7, 0.2)));
+  assert.ok(!dairy(F(5, 'עוגת שוקולד פרווה', 400, 5, 50, 20)));
+  const soy = L.makeExcluder({ presets: ['soy'] });
+  assert.ok(soy(F(6, 'טופו קשה', 140, 15, 3, 8)));
+  assert.ok(!soy(F(7, 'חזה עוף בשמן סויה', 180, 30, 0, 6)));
+  const fish = L.makeExcluder({ presets: ['fish'] });
+  assert.ok(fish(F(8, 'דג דניס בגריל', 150, 24, 0, 6)));
+  assert.ok(!fish(F(9, 'דגני בוקר', 380, 7, 80, 2)));
+  const gluten = L.makeExcluder({ presets: ['gluten'] });
+  assert.ok(gluten(F(10, 'לחם מלא', 230, 10, 40, 3)));
+  assert.ok(!gluten(F(11, 'לחם ללא גלוטן', 250, 3, 45, 5)));
+});
+
+test('exclusions: own words match anywhere, empty list excludes nothing', () => {
+  const ex = L.makeExcluder({ words: ['פטריות', ' '] });
+  assert.ok(ex(F(1, 'סלט פטריות טריות', 30, 3, 3, 0)));
+  assert.ok(!ex(F(2, 'סלט ירקות', 30, 1, 5, 0)));
+  assert.ok(!L.makeExcluder({})(F(3, 'הכל', 1, 1, 1, 1)));
+});
+
+test('picks never offer excluded foods and put foods at home first', () => {
+  const foods = [
+    F('a', 'חזה עוף במחבת', 176, 33, 0, 3.7, { curated: true, unitG: 120, unit: 'נתח', cat: 'חלבון' }),
+    F('b', "קוטג' 5%", 95, 11, 3, 5, { curated: true, unitG: 250, unit: 'גביע', cat: 'מוצרי חלב' }),
+    F('c', 'טונה במים', 116, 26, 0, 1, { curated: false })
+  ];
+  const ex = L.makeExcluder({ presets: ['dairy'] });
+  const picks = L.pickFoodsFor(foods, 'protein', 40, 800, 3, { isExcluded: ex, pantry: { c: 1 } });
+  assert.deepStrictEqual(picks.map(p => p.id), ['c', 'a']);
+  assert.strictEqual(picks[0].grams, 100);
+  assert.ok(picks[0].home);
+});
+
+test('produce groups', () => {
+  assert.strictEqual(L.produceGroup({ name: 'גזר, מבושל', kcal: 35 }), 'veg');
+  assert.strictEqual(L.produceGroup({ name: 'בננה', kcal: 89 }), 'fruit');
+  assert.strictEqual(L.produceGroup({ name: 'תפוח אדמה אפוי', kcal: 93 }), '');
+  assert.strictEqual(L.produceGroup({ name: 'גבינה עם פלפלים', kcal: 100 }), '');
+  assert.strictEqual(L.produceGroup({ name: 'מיץ תפוזים', kcal: 45 }), '');
+  assert.strictEqual(L.produceGroup({ name: 'עגבנייה', kcal: 40, grams: 200 }), 'veg');
+});
+
+test('portions and the daily score', () => {
+  const t = L.calcTargets({ sex: 'male', age: 30, weightKg: 80, heightCm: 178, activity: 'moderate', goal: 'lose', rate: 500 });
+  const entries = [
+    { meal: 'breakfast', name: 'חביתה', grams: 110, kcal: 180, protein: 16, carbs: 1, fat: 12, fiber: 0 },
+    { meal: 'lunch', name: 'סלט ירקות', grams: 200, kcal: 40, protein: 2, carbs: 8, fat: 0, fiber: 3 },
+    { meal: 'lunch', name: 'בננה', grams: 150, kcal: 133, protein: 1.6, carbs: 34, fat: 0.5, fiber: 4 }
+  ];
+  const por = L.portionsFor(entries, t, 1000, {});
+  const get = k => por.find(p => p.key === k);
+  assert.strictEqual(get('veg').have, 2);
+  assert.strictEqual(get('fruit').have, 1);
+  assert.strictEqual(get('cups').have, 4);
+  assert.strictEqual(get('cups').goal, 10);
+  assert.strictEqual(get('protein').goal, 8);
+  const sc = L.dayScore({ targets: t, entries, waterMl: 1000, portions: por, workoutDone: false, plannedWorkout: { type: 'rest' } });
+  assert.ok(sc.score > 0 && sc.score < 60, String(sc.score));
+  assert.strictEqual(sc.parts.reduce((a, p) => a + p.max, 0), 100);
+  const over = L.dayScore({ targets: t, entries: [{ meal: 'lunch', kcal: t.kcal * 1.5, protein: 0 }], waterMl: 0, portions: [] });
+  assert.strictEqual(over.parts[0].got, 0);
+});
+
+test('motivation line changes by day and is our own text', () => {
+  assert.notStrictEqual(L.motivationFor('2026-12-12'), L.motivationFor('2026-12-13'));
+  assert.ok(L.MOTIVATION.length >= 30);
+});
+
+test('pantry meals fit the calories and protein left', () => {
+  const foods = [
+    F('chk', 'חזה עוף במחבת', 176, 33, 0, 3.7),
+    F('rice', 'אורז לבן, מבושל', 130, 2.7, 28, 0.3),
+    F('cuc', 'מלפפון', 15, 0.7, 3, 0.1),
+    F('egg', 'ביצה קשה', 155, 13, 1, 11),
+    F('milk', 'חלב 3%', 60, 3.2, 4.7, 3)
+  ];
+  const r = L.pantryMeals({ foods, pantryIds: ['chk', 'rice', 'cuc', 'egg', 'milk'], isExcluded: L.makeExcluder({ presets: ['dairy'] }), kcalLeft: 1200, proteinLeft: 80, mealsLeft: 2, n: 3 });
+  assert.ok(r.ok);
+  assert.strictEqual(r.options.length, 2); // chicken and egg as mains; milk is excluded
+  r.options.forEach(o => {
+    assert.ok(o.totals.kcal <= r.budget * 1.02, o.totals.kcal + ' > ' + r.budget);
+    assert.ok(o.items.every(i => i.id !== 'milk'));
+  });
+  assert.ok(r.options[0].totals.protein >= 30);
+  assert.strictEqual(L.pantryMeals({ foods, pantryIds: [], kcalLeft: 800 }).reason, 'empty');
+  assert.strictEqual(L.pantryMeals({ foods, pantryIds: ['chk'], kcalLeft: 50 }).reason, 'no_kcal');
+});

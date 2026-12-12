@@ -6,7 +6,8 @@
   var id = 0;
   function e(date, meal, time, foodId, name, grams, unit, k, p, c, f, fi) { return { id: 'm' + (++id), date: date, meal: meal, time: time, foodId: foodId, name: name, grams: grams, unit: unit, kcal: k, protein: p, carbs: c, fat: f, fiber: fi, createdAt: date + 'T' + time }; }
   var db = {
-    profile: { name: 'שקד', sex: 'male', age: 33, weightKg: 84, heightCm: 178, activity: 'moderate', goal: 'lose', rate: 500, pregnant: false, waterGoalMl: '', mealTimes: { breakfast: '08:00', lunch: '13:00', dinner: '19:30', snack: '16:30' }, overrides: {}, fatPct: 30, weekStart: 0 },
+    profile: { name: 'שקד', sex: 'male', age: 33, weightKg: 84, heightCm: 178, activity: 'moderate', goal: 'lose', rate: 500, pregnant: false, waterGoalMl: '', mealTimes: { breakfast: '08:00', lunch: '13:00', dinner: '19:30', snack: '16:30' }, overrides: {}, fatPct: 30, weekStart: 0,
+      excludes: { presets: ['seafood'], words: ['פטריות'] }, pantry: ['825', '2721', '9704', '1573', '494', '8348', '1298'] },
     plan: { '0': { breakfast: { time: '08:00', items: [{ foodId: '1573', name: 'חביתה בלי שמן', grams: 110, unit: 'חביתה (2 ביצים)', kcal: 178, protein: 15.6, carbs: 0.9, fat: 11.9, fiber: 0 }] } } },
     log: [
       e(today, 'breakfast', '08:10', '1573', 'חביתה בלי שמן', 110, 'חביתה (2 ביצים)', 178, 15.6, 0.9, 11.9, 0),
@@ -55,7 +56,7 @@
     api_savePlan: function (p) { db.plan = p; return { ok: true }; },
     api_logWeight: function () { return { ok: true }; },
     api_setWater: function () { return { ok: true }; },
-    api_addFood: function (f) { f.id = 'u' + (++id); f.custom = true; f.mine = true; return f; },
+    api_addFood: function (f) { f.id = 'u' + (++id); f.custom = true; f.mine = true; db.foods.unshift(f); return f; },
     api_addUser: function (em) { return ['demo@example.com', 'wife@example.com', em]; },
     api_removeUser: function (em) { return ['demo@example.com']; }
   };
@@ -69,4 +70,12 @@
     return r;
   }
   window.google = { script: { run: runner() } };
+  // Demo for the barcode lookup (the real app asks Open Food Facts): 1234567890128 is a sample product.
+  window.MIMI_BARCODE_LOOKUP = function (code) {
+    return new Promise(function (res) {
+      setTimeout(function () {
+        res(code === '1234567890128' ? { status: 1, product: { product_name: 'חטיף חלבון לדוגמה', brands: 'דמו', serving_quantity: 50, nutriments: { 'energy-kcal_100g': 360, proteins_100g: 33, carbohydrates_100g: 38, fat_100g: 9, fiber_100g: 6 } } } : { status: 0 });
+      }, 400);
+    });
+  };
 })();

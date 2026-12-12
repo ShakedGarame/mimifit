@@ -10,7 +10,7 @@ var TABS = {
   plan: { name: 'תכנון שבועי', cols: ['email', 'json', 'updatedAt'] },
   weight: { name: 'משקל', cols: ['email', 'date', 'kg'] },
   water: { name: 'מים', cols: ['email', 'date', 'ml'] },
-  foods: { name: 'מאכלים שלי', cols: ['id', 'email', 'name', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'unit', 'unitG', 'shared', 'createdAt'] },
+  foods: { name: 'מאכלים שלי', cols: ['id', 'email', 'name', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'unit', 'unitG', 'shared', 'createdAt', 'barcode'] },
   notes: { name: 'הערות', cols: ['email', 'date', 'text', 'updatedAt'] },
   workouts: { name: 'אימונים', cols: ['email', 'date', 'type', 'updatedAt'] }
 };
@@ -182,7 +182,7 @@ function api_bootstrap(dateStr, asEmail) {
     notes: range.notes,
     workouts: range.workouts,
     customFoods: foods.map(function (r) {
-      return { id: String(r.id), name: r.name, kcal: +r.kcal, protein: +r.protein, carbs: +r.carbs, fat: +r.fat, fiber: +r.fiber, unit: r.unit, unitG: +r.unitG, custom: true, mine: r.email === email };
+      return { id: String(r.id), name: r.name, kcal: +r.kcal, protein: +r.protein, carbs: +r.carbs, fat: +r.fat, fiber: +r.fiber, unit: r.unit, unitG: +r.unitG, barcode: unq_(r.barcode), custom: true, mine: r.email === email };
     }),
     foodsVersion: FOODS_VERSION
   };
@@ -321,10 +321,11 @@ function api_addFood(f) {
   var o = {
     id: 'u' + Utilities.getUuid().slice(0, 8), email: email, name: str_(String(f.name).trim(), 80),
     kcal: Number(f.kcal) || 0, protein: Number(f.protein) || 0, carbs: Number(f.carbs) || 0, fat: Number(f.fat) || 0, fiber: Number(f.fiber) || 0,
-    unit: str_(f.unit, 30), unitG: Number(f.unitG) || 0, shared: !!f.shared, createdAt: now_t_()
+    unit: str_(f.unit, 30), unitG: Number(f.unitG) || 0, shared: !!f.shared, createdAt: now_t_(),
+    barcode: /^\d{6,14}$/.test(String(f.barcode || '')) ? textDate_(String(f.barcode)) : ''
   };
   withLock_(function () { append_('foods', o); });
-  return { id: o.id, name: unq_(o.name), kcal: o.kcal, protein: o.protein, carbs: o.carbs, fat: o.fat, fiber: o.fiber, unit: unq_(o.unit), unitG: o.unitG, custom: true, mine: true };
+  return { id: o.id, name: unq_(o.name), kcal: o.kcal, protein: o.protein, carbs: o.carbs, fat: o.fat, fiber: o.fiber, unit: unq_(o.unit), unitG: o.unitG, barcode: unq_(o.barcode), custom: true, mine: true };
 }
 
 function api_deleteFood(id) {
