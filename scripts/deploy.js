@@ -101,7 +101,7 @@ const sameAsDist = (dir, f) => fs.existsSync(path.join(dir, f)) &&
 
 function gitDescription() {
   if (process.env.DEPLOY_DESCRIPTION) return process.env.DEPLOY_DESCRIPTION.slice(0, 100);
-  const git = a => (spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' }).stdout || '').trim();
+  const git = a => (spawnSync('git', ['-c', 'safe.directory=*', ...a], { cwd: ROOT, encoding: 'utf8' }).stdout || '').trim();
   const sha = git(['rev-parse', '--short', 'HEAD']), subject = git(['log', '-1', '--format=%s']);
   return (`auto: ${sha} ${subject}`).slice(0, 100);
 }
@@ -148,8 +148,13 @@ function main() {
   if (missing.length) console.log(`  (new files to create: ${missing.join(', ')})`);
   // An empty new project has Code.gs with a sample function, which our Code.gs replaces.
   const extras = remoteFiles.filter(f => !FILES.includes(f));
-  if (extras.length) console.log(`  (kept as they are: ${extras.join(', ')})`);
-  const changed = FILES.filter(f => !sameAsDist(head, f));
+  // A second copy of the app's server code (for example a "קוד.gs" left from pasting Code.gs by hand)
+  // would define every function twice. Drop extra script files that hold their own doGet.
+  const stale = extras.filter(f => /\.(gs|js)$/.test(f) && /function\s+doGet\s*\(/.test(fs.readFileSync(path.join(head, f), 'utf8')));
+  for (const f of stale) { fs.rmSync(path.join(head, f)); console.log(`  (removing old copy of the server code: ${f})`); }
+  const changed = FILES.filter(f => !sameAsDist(head, f)).concat(stale);
+  const kept = extras.filter(f => !stale.includes(f));
+  if (kept.length) console.log(`  (kept as they are: ${kept.join(', ')})`);
 
   // What the live version runs.
   let liveUpToDate = false;

@@ -62,7 +62,7 @@ user = 'owner@x.com'; let au = r(`api_addUser('Wife@X.com')`); ok(ss.editors[0] 
 ok(au.shared === true && au.users.length === 2, 'add reports shared');
 ss.failShare = true; au = r(`api_addUser('third@x.com')`); ss.failShare = false;
 ok(au.shared === false && au.sheetUrl === 'https://sheet' && /permission/.test(au.error) && props.ALLOWED_EMAILS.indexOf('third@x.com') >= 0, 'share refused: user kept, owner told to share by hand');
-r(`api_removeUser('third@x.com')`);
+const rm = r(`api_removeUser('third@x.com')`); ok(rm.unshared === true && rm.users.indexOf('third@x.com') < 0 && props.ALLOWED_EMAILS.indexOf('third@x.com') < 0, 'remove blocks app access and unshares');
 user = 'wife@x.com';
 b = r(`api_bootstrap('2026-12-12')`);
 ok(b.profile === null && b.log.length === 0 && !b.isOwner && b.users === null && b.customFoods.length === 1, 'wife sees only her data (+ shared food)');

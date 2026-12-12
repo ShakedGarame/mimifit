@@ -125,7 +125,10 @@ nav.tabs button.on{color:var(--g);font-weight:700}
 .calc{background:#f6f8f7;border-radius:14px;padding:12px;font-size:14px;line-height:1.8}
 .calc b{font-weight:700}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + var(--safe-b));background:#15302a;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:60;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center}
-.toast.on{opacity:1}
+.toast.on{opacity:1;pointer-events:auto}
+.toast.err{background:#8c1d18;font-size:14.5px;line-height:1.5;padding:12px 16px}
+.saving{position:fixed;top:calc(8px + var(--safe-t));left:12px;z-index:61;background:#15302a;color:#fff;font-size:12.5px;padding:5px 10px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none}
+.saving.on{opacity:.85}
 .wk{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:130px;margin:10px 0 4px}
 .wk .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
 .wk .col i{width:70%;border-radius:8px 8px 4px 4px;background:var(--g2);min-height:3px}
@@ -220,7 +223,7 @@ nav.tabs .navadd:disabled{opacity:.35;box-shadow:none}
 <nav class="tabs hidden" id="tabs"><div class="in" id="tabsIn"></div></nav>
 <div class="sheet-bg" id="sheetBg" onclick="closeSheet()"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="hd"><h3 id="sheetTitle"></h3><button class="x" onclick="closeSheet()" aria-label="סגירה">✕</button></div><div class="bd" id="sheetBody"></div></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" onclick="hideToast()"></div><div class="saving" id="saving" aria-live="polite">שומר...</div>
 
 <!--LIB-->
 
@@ -240,18 +243,55 @@ var LOGO = '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id
 
 // ===================== server calls =====================
 var READ_APIS = { api_bootstrap: 1, api_getFoods: 1, api_getRange: 1 };
+var CALL_TIMEOUT_MS = 30000, pendingWrites = 0, resyncTimer = null;
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
   if (S.viewAs && !READ_APIS[fn]) return Promise.reject(new Error('במצב צפייה אי אפשר לשנות נתונים.'));
+  var write = !READ_APIS[fn];
+  if (write) { pendingWrites++; savingBadge(); }
   return new Promise(function (res, rej) {
-    var r = google.script.run.withSuccessHandler(res).withFailureHandler(function (e) { rej(e); });
+    var settled = false;
+    var finish = function (cb, v) { if (settled) return; settled = true; clearTimeout(timer); if (write) { pendingWrites--; savingBadge(); } cb(v); };
+    // google.script.run has no timeout of its own: without this a stuck call shows nothing at all.
+    var timer = setTimeout(function () { finish(rej, new Error('השרת של גוגל לא ענה תוך 30 שניות. בודקים שיש אינטרנט ומנסים שוב.')); }, CALL_TIMEOUT_MS);
+    var r = google.script.run.withSuccessHandler(function (v) { finish(res, v); }).withFailureHandler(function (e) { finish(rej, e); });
     r[fn].apply(r, args);
+  }).catch(function (e) {
+    // A failed save means the screen may now show something the sheet doesn't have, so reload from the sheet.
+    if (write && fn !== 'api_claimOwner') { clearTimeout(resyncTimer); resyncTimer = setTimeout(resync, 400); }
+    throw e;
   });
 }
-function fail(e) { toast((e && e.message) || String(e) || 'משהו השתבש'); console.error(e); }
-function toast(msg) {
-  var t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on');
-  clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, 2600);
+function savingBadge() {
+  var b = document.getElementById('saving'); if (!b) return;
+  b.classList.toggle('on', pendingWrites > 0);
+}
+// Turns Google's English errors into Hebrew the user can act on. The original text stays at the end.
+function heError(e) {
+  var m = String((e && e.message) || e || '').trim();
+  if (!m) return 'משהו השתבש, ולא התקבל פירוט. מנסים שוב.';
+  if (/[\u0590-\u05FF]/.test(m)) return m;
+  if (/permission|not authorized|insufficient|access denied/i.test(m)) return 'גוגל לא נתן הרשאה לפעולה הזו. (' + m + ')';
+  if (/authorization is required|reauth|login|sign in/i.test(m)) return 'צריך להיכנס שוב לגוגל: מרעננים את הדף ומאשרים. (' + m + ')';
+  if (/network|failed to fetch|offline|NetworkError|connection/i.test(m)) return 'אין חיבור לאינטרנט כרגע. השינוי לא נשמר, מנסים שוב כשיש קליטה.';
+  if (/lock|timed out|timeout|busy/i.test(m)) return 'האפליקציה הייתה עסוקה ולא שמרה. מנסים שוב בעוד רגע. (' + m + ')';
+  if (/quota|too many|rate/i.test(m)) return 'גוגל הגביל זמנית את מספר הפעולות. מנסים שוב בעוד כמה דקות. (' + m + ')';
+  return 'משהו השתבש: ' + m;
+}
+function fail(e) { toast(heError(e), 'err'); console.error(e); }
+function toast(msg, kind) {
+  var t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); t.classList.toggle('err', kind === 'err');
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, kind === 'err' ? 7000 : 2600);
+}
+function hideToast() { var t = document.getElementById('toast'); clearTimeout(toast._t); t.classList.remove('on'); }
+// Quietly reloads the current data from the sheet after a failed save, keeping the screen the user is on.
+function resync() {
+  if (!S.boot || document.getElementById('sheet').classList.contains('open')) return;
+  var date = S.date, tab = S.tab, view = S.viewAs || '';
+  call('api_bootstrap', todayISO(), view).then(function (b) {
+    applyBoot(b); if (S.baseFoods.length) setFoods(S.baseFoods);
+    S.date = date < S.loadedFrom ? todayISO() : date; S.tab = tab; render();
+  }).catch(function () {});
 }
 function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function fmt(n, d) { n = Number(n) || 0; return d ? (Math.round(n * 10) / 10).toString() : Math.round(n).toLocaleString('he-IL'); }
@@ -271,7 +311,7 @@ function start() {
     renderTabs();
     go(S.profile ? 'today' : 'profile');
   }).catch(function (e) {
-    document.getElementById('app').innerHTML = '<div class="loading"><div class="err">' + esc((e && e.message) || e) + '</div><button class="btn" onclick="location.reload()">לנסות שוב</button></div>';
+    document.getElementById('app').innerHTML = '<div class="loading"><div class="err">' + esc(heError(e)) + '</div><button class="btn" onclick="location.reload()">לנסות שוב</button></div>';
   });
 }
 
@@ -1137,7 +1177,7 @@ function saveProfile() {
   var hasW = S.weights.some(function (w) { return w.date === todayISO(); });
   call('api_saveProfile', p).then(function () {
     toast('נשמר');
-    if (first && !hasW) { S.weights.push({ date: todayISO(), kg: p.weightKg }); call('api_logWeight', todayISO(), p.weightKg).catch(function () {}); }
+    if (first && !hasW) { S.weights.push({ date: todayISO(), kg: p.weightKg }); call('api_logWeight', todayISO(), p.weightKg).catch(fail); }
   }).catch(fail);
   if (first) go('today'); else render();
 }
@@ -1158,7 +1198,7 @@ function addUser() {
   }).catch(function (err) {
     done = true; clearTimeout(slow);
     btn.disabled = false; btn.textContent = 'הוספה';
-    setUserMsg('err', 'ההוספה לא הצליחה: ' + ((err && err.message) || String(err) || 'שגיאה לא ידועה'));
+    setUserMsg('err', 'ההוספה לא הצליחה. ' + heError(err));
   });
 }
 function setUserMsg(kind, text, keepBtn) {
@@ -1174,7 +1214,12 @@ function userMsgHtml() {
 }
 function removeUser(e) {
   if (!confirm('להסיר את ' + e + '? הנתונים שלו נשארים בגיליון.')) return;
-  call('api_removeUser', e).then(function (list) { S.users = list; S.userMsg = null; render(); }).catch(fail);
+  call('api_removeUser', e).then(function (r) {
+    S.users = Array.isArray(r) ? r : r.users;
+    S.userMsg = (Array.isArray(r) || r.unshared) ? { kind: 'ok', text: 'הוסר. הגישה של ' + e + ' לאפליקציה נחסמה, וגם השיתוף של הגיליון בוטל.' }
+      : { kind: 'warn', url: r.sheetUrl, text: 'הגישה של ' + e + ' לאפליקציה נחסמה. גוגל לא נתן לי לבטל את שיתוף הגיליון, אז כדאי לפתוח את הגיליון, ללחוץ "שיתוף" ולהסיר משם את המייל.' };
+    render();
+  }).catch(fail);
 }
 
 // Back to the app after a while (the home-screen app stays open in the background): save a note in progress,

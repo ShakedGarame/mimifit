@@ -77,7 +77,9 @@ function ss() {
   if (!ss_) {
     var id = props_().getProperty('SHEET_ID');
     if (!id) throw new Error('האפליקציה עוד לא הוגדרה.');
-    ss_ = SpreadsheetApp.openById(id);
+    try { ss_ = SpreadsheetApp.openById(id); } catch (err) {
+      throw new Error('אין לחשבון הזה גישה לגיליון הנתונים בדרייב. מי שהגדיר את האפליקציה צריך לשתף איתו את הגיליון כעורך. (' + ((err && err.message) || err) + ')');
+    }
   }
   return ss_;
 }
@@ -362,12 +364,16 @@ function api_removeUser(email) {
   if (!isOwner_(me)) throw new Error('רק מי שהגדיר את האפליקציה יכול להסיר משתמשים.');
   var e = normEmail(email);
   if (e === me) throw new Error('אי אפשר להסיר את עצמך.');
-  return withLock_(function () {
-    var list = allowed_().filter(function (x) { return x !== e; });
-    props_().setProperty('ALLOWED_EMAILS', list.join(','));
-    try { ss().removeEditor(e); } catch (err) {}
-    return list;
+  var list = withLock_(function () {
+    var l = allowed_().filter(function (x) { return x !== e; });
+    props_().setProperty('ALLOWED_EMAILS', l.join(','));
+    return l;
   });
+  // App access is already gone. If Google won't remove the sheet sharing from here, the owner is told to do it by hand.
+  var unshared = true, url = '';
+  try { url = ss().getUrl(); } catch (err) {}
+  try { ss().removeEditor(e); } catch (err) { unshared = false; }
+  return { users: list, unshared: unshared, sheetUrl: url };
 }
 
 function include_(name) { return HtmlService.createHtmlOutputFromFile(name).getContent(); }
