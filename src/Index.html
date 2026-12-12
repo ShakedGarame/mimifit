@@ -282,6 +282,7 @@ header.top .ttl{margin-inline-start:auto;font-size:17px;font-weight:700;color:va
 .emptymeal{margin:6px 0 10px;font-size:16px}
 .mainacts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .mainacts .btn{font-size:17px;padding:12px 8px}
+.mainacts .allbtn{grid-column:1/-1}
 .btn.home{background:var(--ol);color:#a24a12}
 .meal-acts{gap:8px;margin-top:10px}
 .meal-acts .btn{font-size:16px;padding:10px 14px;min-height:48px;border-radius:12px}
@@ -335,18 +336,22 @@ nav.tabs button.on span{background:var(--gl);border-radius:999px;padding:1px 12p
   nav.tabs button:hover{background:#f2f6f4}
   nav.tabs button.on{background:var(--gl)}
   nav.tabs button.on span{background:none;padding:0}
-  .tgrid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);grid-template-areas:"meals sum" "meals side";gap:0 22px;max-width:1180px;margin:0 auto;align-items:start}
+  .tgrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-areas:"meals sum" "meals side";gap:0 24px;max-width:1180px;margin:0 auto;align-items:start}
   .tsum{grid-area:sum}.tmeals{grid-area:meals}.tside{grid-area:side}
-  .tmeals{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}
-  .flow{max-width:1180px;margin:0 auto;columns:2;column-gap:22px}
-  .flow>*{break-inside:avoid}
-  .flow>.seg,.flow>.datebar,.flow>.bigseg{column-span:all}
+  .mealcard{padding:20px 24px}
+  .mainacts{display:flex;flex-wrap:wrap;gap:10px}
+  .mainacts .btn{flex:0 0 auto;min-width:190px;padding:12px 20px}
+  .mainacts .allbtn{margin-inline-start:auto}
+  .item{padding:12px 6px;border-radius:10px}
+  .item .n b{white-space:normal}
+  .scroll-x{flex-wrap:wrap;overflow:visible}
+  .flow{max-width:860px;margin:0 auto}
   .sheet{top:50%;bottom:auto;transform:translateY(-50%);border-radius:22px;max-height:86vh;width:600px;max-width:92vw}
   .toast{bottom:40px}
   .btn:hover{filter:brightness(.96)}
   .item:hover{background:#f8faf9}
 }
-@media (min-width:1300px){ .tmeals{grid-template-columns:1fr 1fr} }
+@media (min-width:1500px){ .tgrid{grid-template-columns:minmax(0,1fr) 420px;max-width:1280px} .flow{max-width:960px} }
 </style>
 </head>
 <body>
@@ -615,8 +620,8 @@ function viewToday() {
       }).join('') + '</div>';
     } else meals += '<p class="mut emptymeal">' + (fut ? 'עוד לא תוכנן.' : 'עוד לא נרשם כלום.') + '</p>';
     var main = '<div class="mainacts wonly">' + (fut ? '<button class="btn o" onclick="openAdd(\'' + m.key + '\',{mode:\'pdate\'})">+ תכנון אוכל</button>' : '<button class="btn o" onclick="openAdd(\'' + m.key + '\')">+ הוספת אוכל</button>') +
-      '<button class="btn home" onclick="openCompose(\'' + m.key + '\')">🏠 ממה שיש בבית</button></div>';
-    if (!fut && pitems.length > 1) main += '<button class="btn sec block wonly" style="margin-top:8px" onclick="eatMeal(\'' + m.key + '\')">אכלתי את כל המתוכנן ✓</button>';
+      '<button class="btn home" onclick="openCompose(\'' + m.key + '\')">🏠 ממה שיש בבית</button>' +
+      (!fut && pitems.length > 1 ? '<button class="btn sec allbtn" onclick="eatMeal(\'' + m.key + '\')">אכלתי את כל המתוכנן ✓</button>' : '') + '</div>';
     var more = [];
     if (!fut && d === today) more.push('<button class="btn sec" onclick="openAdd(\'' + m.key + '\',{mode:\'pdate\'})">+ תכנון לארוחה</button>');
     var yest = entriesOn(addDays(d, -1)).filter(function (e) { return e.meal === m.key; });
