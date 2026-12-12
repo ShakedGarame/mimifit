@@ -1,7 +1,14 @@
 {
-  "scriptId": "",
+  "scriptId": "1B33Ms0eLOpCEgfyhisSxZ-9M-tWKuUBk4-WRdn5GxWQVwVinPkB1TaQf",
   "deploymentId": "",
   "execUrl": "",
   "rootDir": "dist/apps-script",
-  "files": ["appsscript.json", "Code.gs", "Foods.gs", "Index.html", "Setup.html", "NoAccess.html"]
+  "files": [
+    "appsscript.json",
+    "Code.gs",
+    "Foods.gs",
+    "Index.html",
+    "Setup.html",
+    "NoAccess.html"
+  ]
 }

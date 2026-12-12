@@ -26,6 +26,9 @@ fs.writeFileSync(path.join(as, 'Index.html'), index);
 fs.writeFileSync(path.join(as, 'Setup.html'), rd('src/Setup.html').replace('<!--LOGO-->', logo));
 fs.writeFileSync(path.join(as, 'NoAccess.html'), rd('src/NoAccess.html').replace('<!--LOGO-->', logo));
 fs.copyFileSync(path.join(root, 'appsscript.json'), path.join(as, 'appsscript.json'));
+// committed copy, so the files can be pasted into the Apps Script editor straight from GitHub
+const asCopy = path.join(root, 'apps-script'); fs.mkdirSync(asCopy, { recursive: true });
+for (const f of fs.readdirSync(as)) fs.copyFileSync(path.join(as, f), path.join(asCopy, f));
 
 // preview: fake server + all foods inline
 const mock = rd('tests/mock.js').replace('__FOODS__', () => JSON.stringify(foodLines)).replace('__FOODS_VERSION__', foodsVersion);
