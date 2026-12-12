@@ -6,6 +6,8 @@
 <title>מימיפיט</title>
 <meta name="apple-mobile-web-app-title" content="מימיפיט">
 <meta name="application-name" content="מימיפיט">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#1f7a5a">
 <meta name="robots" content="noindex">
@@ -28,6 +30,8 @@
   h2{font-size:17px;margin:14px 0 4px}
   a.btn.sec{background:#e3f3ea;color:#1f7a5a;font-size:15px;padding:12px 22px}
   .note{color:#5f7a71;font-size:14px}
+  .big{background:#fff1e6;border:2px solid #ff8a3d;border-radius:16px;padding:14px 16px;margin:0 0 16px;font-size:17px;line-height:1.6;font-weight:700;color:#8a3b0c}
+  .ver{color:#9db3aa;font-size:12px;margin-top:22px}
 </style>
 </head>
 <body>
@@ -35,8 +39,9 @@
   <img src="apple-touch-icon.png" alt="">
   <h1>מימיפיט</h1>
   <p class="sub">המאמן האישי שלך לתזונה ולכושר</p>
+  <div class="big">לפני שמוסיפים: בשורת הכתובת למעלה צריך להופיע <span class="addr">shakedgarame.github.io</span><br>אם כתוב שם script.google.com, האייקון ייצא אפור.</div>
   <div class="box">
-    <p style="margin-top:0"><b>שלב 1: מוסיפים את האייקון מהדף הזה.</b><br>בשורת הכתובת צריך להופיע <span class="addr">shakedgarame.github.io</span>. אם מופיע script.google.com, האייקון יוצא אפור.</p>
+    <p style="margin-top:0"><b>שלב 1: מוסיפים את האייקון מהדף הזה, כשהוא פתוח.</b> הדף הזה לא עובר לאפליקציה לבד.</p>
     <h2>אייפון ב-Safari</h2>
     <ol>
       <li>לוחצים על כפתור השיתוף (ריבוע עם חץ למעלה).</li>
@@ -54,20 +59,21 @@
     </ol>
     <p class="note" style="margin-bottom:0">אם כבר יש אייקון אפור עם האות מ׳, כדאי למחוק אותו קודם: לחיצה ארוכה עליו ואז "הסרת אפליקציה".</p>
   </div>
-  <p class="note" style="margin-top:18px">שלב 2: פותחים מהאייקון החדש, והוא נכנס ישר לאפליקציה.</p>
+  <p class="note" style="margin-top:18px">שלב 2: פותחים מהאייקון החדש, והוא נכנס ישר לאפליקציה. בפעם הראשונה ייתכן שגוגל יבקש להתחבר שוב.</p>
   <a class="btn sec" id="go" href="#">כניסה לאפליקציה בלי אייקון</a>
   <p class="warn" id="nourl" hidden>הקישור לאפליקציה עוד לא הוגדר.</p>
+  <p class="ver">דף התקנה, גרסה 3</p>
 </main>
 <script>
   var APP = 'https://script.google.com/macros/s/AKfycbxWizBgxwX2Nhv3E-XmTFfQJIW-NwAEkeBBAtH5ijXlyje1-T_VqJ10kCI_Y8xC582Ozg/exec';
   if (APP) document.getElementById('go').href = APP;
   else { document.getElementById('go').hidden = true; document.getElementById('nourl').hidden = false; }
-  // The home-screen icon opens this page with ?app=1 (or as a standalone web app): go straight in.
-  // Opened as a normal page: stay, show the steps, and put ?app=1 in the address so the icon saved from here goes straight in.
+  // Only the home-screen icon goes straight into the app: launched as a web app (standalone), or with ?app=1 (Android's start_url).
+  // Opened as a normal page, it never moves on its own and keeps a clean address, so "Add to Home Screen" saves this page and its logo.
   var q = location.search, standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   if (APP && !/setup/.test(q) && (standalone || /(^|[?&])app=1/.test(q))) location.replace(APP);
   else {
-    history.replaceState(null, '', location.pathname + '?app=1');
+    if (q) history.replaceState(null, '', location.pathname);
     document.getElementById('m').hidden = false;
   }
 </script>
