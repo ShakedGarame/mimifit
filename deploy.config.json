@@ -1,7 +1,7 @@
 {
   "scriptId": "1B33Ms0eLOpCEgfyhisSxZ-9M-tWKuUBk4-WRdn5GxWQVwVinPkB1TaQf",
-  "deploymentId": "",
-  "execUrl": "",
+  "deploymentId": "AKfycbxWizBgxwX2Nhv3E-XmTFfQJIW-NwAEkeBBAtH5ijXlyje1-T_VqJ10kCI_Y8xC582Ozg",
+  "execUrl": "https://script.google.com/macros/s/AKfycbxWizBgxwX2Nhv3E-XmTFfQJIW-NwAEkeBBAtH5ijXlyje1-T_VqJ10kCI_Y8xC582Ozg/exec",
   "rootDir": "dist/apps-script",
   "files": [
     "appsscript.json",
