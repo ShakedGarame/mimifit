@@ -2,7 +2,7 @@
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.3.0';
+var APP_VERSION = '1.4.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
@@ -625,6 +625,19 @@ function pantryMeals(opts) {
   return { ok: out.length > 0, reason: out.length ? '' : 'no_fit', options: out, budget: Math.round(budget), proteinTarget: Math.round(pTarget) };
 }
 
+// Plan vs actual. planned: items planned for dates (status '' = still planned, 'eaten' = done with "אכלתי").
+// Counts only days up to today, because a future day can't be done yet.
+function planProgress(planned, dates, today) {
+  var total = 0, done = 0, kcalPlanned = 0, kcalDone = 0;
+  (planned || []).forEach(function (p) {
+    if (dates.indexOf(p.date) < 0 || p.date > today) return;
+    total++; kcalPlanned += Number(p.kcal) || 0;
+    if (p.status === 'eaten') { done++; kcalDone += Number(p.kcal) || 0; }
+  });
+  return { total: total, done: done, pct: total ? Math.round(done / total * 100) : 0, kcalPlanned: Math.round(kcalPlanned), kcalDone: Math.round(kcalDone) };
+}
+function pendingPlanned(planned, date) { return (planned || []).filter(function (p) { return p.date === date && p.status !== 'eaten'; }); }
+
 function isValidEmail(e) { return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(String(e || '').trim()); }
 function normEmail(e) { return String(e || '').trim().toLowerCase(); }
 
@@ -635,6 +648,6 @@ if (typeof module !== 'undefined') {
     weekStartOf: weekStartOf, weekDates: weekDates, normalizeHe: normalizeHe, searchFoods: searchFoods, parseFoods: parseFoods,
     weightTrend: weightTrend, coachTips: coachTips, EXCLUDE_PRESETS: EXCLUDE_PRESETS, makeExcluder: makeExcluder, produceGroup: produceGroup,
     portionsFor: portionsFor, dayScore: dayScore, motivationFor: motivationFor, MOTIVATION: MOTIVATION, pantryMeals: pantryMeals, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
-    weekSummary: weekSummary, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
+    weekSummary: weekSummary, planProgress: planProgress, pendingPlanned: pendingPlanned, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
   };
 }

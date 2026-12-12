@@ -232,3 +232,19 @@ test('pantry meals fit the calories and protein left', () => {
   assert.strictEqual(L.pantryMeals({ foods, pantryIds: [], kcalLeft: 800 }).reason, 'empty');
   assert.strictEqual(L.pantryMeals({ foods, pantryIds: ['chk'], kcalLeft: 50 }).reason, 'no_kcal');
 });
+
+test('plan vs actual: only days up to today count, eaten items are done', () => {
+  const dates = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
+  const planned = [
+    { date: '2026-12-10', status: 'eaten', kcal: 400 },
+    { date: '2026-12-11', status: '', kcal: 300 },
+    { date: '2026-12-12', status: 'eaten', kcal: 500 },
+    { date: '2026-12-13', status: '', kcal: 700 },
+    { date: '2026-12-01', status: 'eaten', kcal: 100 }
+  ];
+  const p = L.planProgress(planned, dates, '2026-12-12');
+  assert.deepStrictEqual([p.total, p.done, p.pct, p.kcalPlanned, p.kcalDone], [3, 2, 67, 1200, 900]);
+  assert.strictEqual(L.pendingPlanned(planned, '2026-12-13').length, 1);
+  assert.strictEqual(L.pendingPlanned(planned, '2026-12-12').length, 0);
+  assert.deepStrictEqual(L.planProgress([], dates, '2026-12-12').pct, 0);
+});

@@ -55,6 +55,25 @@ ok(r(`api_bootstrap('2026-12-12')`).customFoods.some(x => x.barcode === '7290012
 r(`api_saveProfile({sex:'male',age:30,weightKg:80,heightCm:178,excludes:{presets:['dairy'],words:['פטריות']},pantry:['825','2721']})`);
 const pb = r(`api_bootstrap('2026-12-12')`).profile;
 ok(pb.excludes.presets[0] === 'dairy' && pb.pantry.length === 2, 'exclusions and the list at home are kept in the profile');
+// meals planned for a date
+const pl = r(`api_addPlanned([{date:'2026-12-12',meal:'dinner',time:'19:00',foodId:'1298',name:'סלמון',grams:150,kcal:246,protein:39.8},{date:'2026-12-14',meal:'lunch',time:'13:00',foodId:'825',name:'עוף',grams:120,kcal:211,protein:39.6},{date:'2026-12-12',meal:'snack',time:'16:00',foodId:'9',name:'תפוח',grams:150,kcal:78,protein:0.4}])`);
+ok(pl.length === 3 && pl[0].status === '' && /^p/.test(pl[0].id) && pl[1].date === '2026-12-14', 'planned items added, future date allowed');
+let pb2 = r(`api_bootstrap('2026-12-12')`);
+ok(pb2.planned.length === 3 && pb2.log.length === 1, 'planned come back separately and are not in the log');
+threw = false; try { r(`api_eatPlanned([{id:'${pl[1].id}'}])`); } catch (e) { threw = true; } ok(threw, 'cannot mark a future day as eaten');
+const eat = r(`api_eatPlanned([{id:'${pl[0].id}',grams:200,kcal:328,protein:53}])`);
+pb2 = r(`api_bootstrap('2026-12-12')`);
+ok(eat.entries.length === 1 && pb2.log.length === 2 && pb2.log.some(e => e.grams === 200 && e.kcal === 328 && e.meal === 'dinner'), 'eaten with the edited amount goes into the log');
+ok(pb2.planned.find(p => p.id === pl[0].id).status === 'eaten' && pb2.planned.find(p => p.id === pl[0].id).logId === eat.entries[0].entry.id, 'planned item marked eaten and linked');
+ok(r(`api_eatPlanned([{id:'${pl[0].id}'}])`).entries.length === 0, 'eating twice does nothing');
+const dr = r(`api_deleteEntry('${eat.entries[0].entry.id}')`);
+pb2 = r(`api_bootstrap('2026-12-12')`);
+ok(dr.replanned === pl[0].id && pb2.planned.find(p => p.id === pl[0].id).status === '' && pb2.log.length === 1, 'deleting the eaten entry puts it back in the plan');
+r(`api_updatePlanned(Object.assign(${JSON.stringify(pl[2])},{grams:200,kcal:104}))`);
+ok(r(`api_bootstrap('2026-12-12')`).planned.find(p => p.id === pl[2].id).grams === 200, 'planned item updated');
+r(`api_deletePlanned(['${pl[2].id}'])`);
+ok(r(`api_bootstrap('2026-12-12')`).planned.length === 2, 'planned item deleted');
+ok(ss.getSheetByName('תכנון לפי תאריך').data[1].filter(v => typeof v === 'string' && v !== '' && v[0] !== "'" && !/@/.test(v) && !/^(dinner|lunch|snack|breakfast|eaten)$/.test(v) && !/^p?uuid/.test(v)).length === 0, 'planned text cells stored as plain text');
 user = 'wife@x.com';
 ok(r('doGet({})').file === 'NoAccess', 'wife blocked before added');
 threw = false; try { r('api_bootstrap()'); } catch (e) { threw = true; } ok(threw, 'api blocked for unknown user');
@@ -65,7 +84,7 @@ ok(au.shared === false && au.sheetUrl === 'https://sheet' && /permission/.test(a
 const rm = r(`api_removeUser('third@x.com')`); ok(rm.unshared === true && rm.users.indexOf('third@x.com') < 0 && props.ALLOWED_EMAILS.indexOf('third@x.com') < 0, 'remove blocks app access and unshares');
 user = 'wife@x.com';
 b = r(`api_bootstrap('2026-12-12')`);
-ok(b.profile === null && b.log.length === 0 && !b.isOwner && b.users === null && b.customFoods.length === 1, 'wife sees only her data (+ shared food)');
+ok(b.profile === null && b.log.length === 0 && b.planned.length === 0 && !b.isOwner && b.users === null && b.customFoods.length === 1, 'wife sees only her data (+ shared food)');
 threw = false; try { r(`api_addUser('x@y.com')`); } catch (e) { threw = true; } ok(threw, 'only owner adds users');
 threw = false; try { r(`api_deleteEntry('${added[0].id}')`); } catch (e) {} 
 user = 'owner@x.com'; ok(r(`api_bootstrap('2026-12-12')`).log.length === 1, "wife can't delete owner's entry");

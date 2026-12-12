@@ -72,6 +72,15 @@ header.top .who{margin-inline-start:auto;font-size:13px;color:var(--mut)}
 .item .n small{color:var(--mut);font-size:12.5px}
 .item .kc{font-size:14px;font-weight:700;white-space:nowrap}
 .meal-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.item.plan .n,.item.plan .kc{opacity:.6}
+.item.plan .n b{font-style:italic}
+.ptag{display:inline-block;font-size:11px;font-weight:600;color:var(--g);background:var(--gl);border-radius:999px;padding:1px 7px;margin-inline-start:6px;font-style:normal;vertical-align:1px}
+.eatbtn{border:0;background:var(--gl);color:var(--g);font-weight:700;border-radius:10px;padding:7px 10px;font-size:13px;white-space:nowrap}
+.pline{font-size:13.5px;color:var(--mut);margin:10px 0 0;padding-top:8px;border-top:1px dashed var(--line)}
+.plancard{border:1.5px dashed #b9d3c7;background:#fbfdfc}
+.daytag{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--g2);border-radius:999px;padding:1px 8px;margin-inline-start:6px;vertical-align:2px}
+.wk .col i.p{background:repeating-linear-gradient(45deg,#cfe3da,#cfe3da 4px,#e8f2ed 4px,#e8f2ed 8px)}
+.day .ml.pl{color:var(--mut);font-style:italic}
 .meal-acts .btn{padding:8px 12px;font-size:14px;border-radius:11px}
 /* coach */
 .tip{display:flex;gap:10px;padding:11px 12px;border-radius:14px;background:#f6f8f7;margin-bottom:8px;line-height:1.55;font-size:15px}
@@ -171,7 +180,7 @@ body.ro .wonly{display:none!important}
 .day .dh .k.o{color:var(--o);font-weight:700}
 .day .ml{font-size:13.5px;line-height:1.55;margin-top:5px;color:var(--ink)}
 .day .ml span{color:var(--mut)}
-.day.future{opacity:.45}
+.day.future .dh{opacity:.75}
 .day.today .dh b{color:var(--g)}
 .wo{display:flex;align-items:center;gap:10px}
 .wo .ic{font-size:26px;line-height:1}
@@ -231,7 +240,7 @@ nav.tabs .navadd:disabled{opacity:.35;box-shadow:none}
 // ===================== state =====================
 var S = {
   boot: null, foods: [], foodsById: {}, profile: null, targets: null, plan: {}, log: [], water: {}, weights: [],
-  recentIds: [], tab: 'today', date: null, weekMode: 'eaten', planDow: null, users: null, loadedFrom: null,
+  recentIds: [], planned: [], tab: 'today', date: null, weekMode: 'eaten', planDow: null, users: null, loadedFrom: null,
   notes: {}, baseFoods: [], viewAs: null, workouts: {}, lastToday: null, hiddenAt: 0,
   isExcluded: function () { return false; }, pantry: {}, homeMeal: null, showParts: false
 };
@@ -316,7 +325,7 @@ function start() {
 }
 
 function applyBoot(b) {
-  S.boot = b; S.profile = b.profile; S.plan = b.plan || {}; S.log = b.log || []; S.users = b.users; S.userNames = b.userNames || {};
+  S.boot = b; S.profile = b.profile; S.plan = b.plan || {}; S.log = b.log || []; S.planned = b.planned || []; S.users = b.users; S.userNames = b.userNames || {};
   S.recentIds = b.recentIds || []; S.weights = b.weights || []; S.loadedFrom = addDays(S.date, -35);
   S.water = {}; (b.water || []).forEach(function (w) { S.water[w.date] = w.ml; });
   S.notes = {}; (b.notes || []).forEach(function (x) { S.notes[x.date] = x.text; });
@@ -412,11 +421,14 @@ function ensureRange(date) {
     (r.notes || []).forEach(function (x) { if (S.notes[x.date] === undefined) S.notes[x.date] = x.text; });
     (r.water || []).forEach(function (w) { if (S.water[w.date] === undefined) S.water[w.date] = w.ml; });
     (r.workouts || []).forEach(function (x) { if (S.workouts[x.date] === undefined) S.workouts[x.date] = x.type; });
+    var pids = {}; S.planned.forEach(function (p) { pids[p.id] = 1; });
+    (r.planned || []).forEach(function (p) { if (!pids[p.id]) S.planned.push(p); });
     S.loadedFrom = from;
   });
 }
+var PLAN_AHEAD_DAYS = 60;
 function setDate(d) {
-  if (d > todayISO()) return;
+  if (d > addDays(todayISO(), PLAN_AHEAD_DAYS)) return;
   ensureRange(d).then(function () { S.date = d; render(); }).catch(fail);
 }
 
@@ -431,56 +443,76 @@ function bar(label, val, max, color, unit) {
   var pct = max ? Math.min(val / max * 100, 100) : 0, over = max && val > max * 1.1;
   return '<div class="bar' + (over ? ' over' : '') + '"><div class="lbl"><b>' + label + '</b><span>' + fmt(val) + ' / ' + fmt(max) + (unit === undefined ? ' ג׳' : unit) + '</span></div><div class="track"><i style="width:' + pct + '%;background:' + color + '"></i></div></div>';
 }
+function plannedOn(date) { return pendingPlanned(S.planned, date); }
 function viewToday() {
-  var d = S.date, entries = entriesOn(d), tot = sumEntries(entries), t = S.targets, isToday = d === todayISO();
+  var d = S.date, today = todayISO(), entries = entriesOn(d), tot = sumEntries(entries), t = S.targets, isToday = d === today, fut = d > today;
+  var pend = plannedOn(d), ptot = sumEntries(pend), last = d >= addDays(today, PLAN_AHEAD_DAYS);
   var h = '<div class="datebar"><button class="iconbtn" onclick="setDate(addDays(S.date,-1))" aria-label="יום קודם">' + chev('right') + '</button>' +
-    '<div class="d">' + (isToday ? 'היום' : d === addDays(todayISO(), -1) ? 'אתמול' : 'יום ' + DAY_NAMES[dayIndex(d)]) + '<small>' + esc(hebDate(d)) + '</small>' +
+    '<div class="d">' + (isToday ? 'היום' : d === addDays(today, -1) ? 'אתמול' : d === addDays(today, 1) ? 'מחר' : 'יום ' + DAY_NAMES[dayIndex(d)]) + (fut ? '<span class="daytag">תכנון</span>' : '') + '<small>' + esc(hebDate(d)) + '</small>' +
     (isToday ? '' : '<button class="today-link" onclick="setDate(todayISO())">חזרה להיום</button>') + '</div>' +
-    '<button class="iconbtn" onclick="setDate(addDays(S.date,1))" ' + (isToday ? 'disabled style="opacity:.3"' : '') + ' aria-label="יום הבא">' + chev('left') + '</button></div>';
-  if (t && t.ok) {
+    '<button class="iconbtn" onclick="setDate(addDays(S.date,1))" ' + (last ? 'disabled style="opacity:.3"' : '') + ' aria-label="יום הבא">' + chev('left') + '</button></div>';
+  if (fut) {
+    // A day that hasn't come yet: only the plan, which never counts as eaten.
+    h += '<div class="card plancard"><h2>התכנון ליום הזה</h2>' + (t && t.ok ? '<div class="bars">' + bar('קלוריות', ptot.kcal, t.kcal, 'var(--o)', '') + bar('חלבון', ptot.protein, t.protein, 'var(--p)') + '</div>' : '<div><b>' + fmt(ptot.kcal) + '</b> קלוריות · <b>' + fmt(ptot.protein) + '</b> ג׳ חלבון</div>') +
+      '<p class="mut small" style="margin-bottom:0">זה תכנון בלבד ולא נספר כאכילה. ביום עצמו לוחצים "אכלתי ✓" על מה שאכלת.</p></div>';
+  } else if (t && t.ok) {
     var left = t.kcal - tot.kcal;
     h += '<div class="card"><div class="sum"><div class="ring">' + ringSVG(tot.kcal, t.kcal) + '<div class="in"><b>' + fmt(Math.abs(left)) + '</b><span>' + (left >= 0 ? 'קלוריות נשארו' : 'קלוריות מעל היעד') + '</span><span>' + fmt(tot.kcal) + ' מתוך ' + fmt(t.kcal) + '</span></div></div>' +
-      '<div class="bars">' + bar('חלבון', tot.protein, t.protein, 'var(--p)') + bar('פחמימות', tot.carbs, t.carbs, 'var(--c)') + bar('שומן', tot.fat, t.fat, 'var(--f)') + bar('סיבים', tot.fiber, t.fiber, 'var(--fi)') + '</div></div></div>';
+      '<div class="bars">' + bar('חלבון', tot.protein, t.protein, 'var(--p)') + bar('פחמימות', tot.carbs, t.carbs, 'var(--c)') + bar('שומן', tot.fat, t.fat, 'var(--f)') + bar('סיבים', tot.fiber, t.fiber, 'var(--fi)') + '</div></div>' +
+      (pend.length ? '<div class="pline">' + (isToday ? 'עוד מתוכנן להיום' : 'היה מתוכנן ולא סומן') + ': ' + fmt(ptot.kcal) + ' קל׳ · ' + fmt(ptot.protein) + ' ג׳ חלבון. לא נספר עד שמסמנים "אכלתי ✓".</div>' : '') + '</div>';
   } else {
     h += '<div class="card"><div class="row"><div class="sp"><b>' + fmt(tot.kcal) + '</b> קלוריות · <b>' + fmt(tot.protein) + '</b> ג׳ חלבון</div></div>' +
+      (pend.length ? '<p class="mut small">מתוכנן ולא נאכל: ' + fmt(ptot.kcal) + ' קל׳</p>' : '') +
       (t ? '<p class="mut small">' + esc(t.message) + '</p>' : '<p class="mut small">כדי לקבל יעדים, ממלאים את הפרופיל.</p>') + '</div>';
   }
-  if (t && t.ok) h += scoreCard(d, entries, isToday) + portionsCard(d, entries);
+  if (!fut && t && t.ok) h += scoreCard(d, entries, isToday) + portionsCard(d, entries);
   // coach preview
   if (isToday && t && t.ok) {
     var tips = coachTips({ targets: t, entries: entries, waterMl: S.water[d] || 0, foods: S.foods, date: d, pick: pickOpts() }).filter(function (x) { return x.level !== 'tip'; });
     if (tips.length) h += '<div class="card" style="padding:12px">' + tipHTML(tips[0]) + (tips.length > 1 ? '<button class="btn ghost small link" onclick="go(\'coach\')">' + (tips.length === 2 ? 'עוד טיפ אחד מהמאמן' : 'עוד ' + (tips.length - 1) + ' טיפים מהמאמן') + chev('left') + '</button>' : '') + '</div>';
   }
-  h += workoutCard(d);
-  // water
-  var ml = S.water[d] || 0, goal = (t && t.waterMl) || 2500, cups = Math.ceil(goal / 250), full = Math.floor(ml / 250);
-  h += '<div class="card"><div class="row"><h2 style="margin:0">מים</h2><span class="mut small">' + full + ' מתוך ' + cups + ' כוסות · ' + liters(ml) + ' ליטר</span><span class="sp"></span>' +
-    '<button class="iconbtn wonly" onclick="addWater(-250)" aria-label="פחות כוס">−</button><button class="iconbtn wonly" onclick="addWater(250)" aria-label="עוד כוס">+</button></div><div class="cups' + (Math.max(cups, full) > 12 ? ' many' : '') + '">';
-  for (var i = 0; i < Math.max(cups, full); i++) h += '<button class="cup' + (i < full ? ' f' : '') + '" onclick="setWater(' + ((i + 1) * 250) + ')" aria-label="' + (i + 1) + ' כוסות"></button>';
-  h += '</div></div>';
-  // meals
-  var bm = byMeal(entries), dow = dayIndex(d);
+  if (fut) {
+    var wf = plannedWorkout(d);
+    if (wf) { var wfo = workoutOf(wf.type); h += '<div class="card plancard"><h2 style="margin-bottom:6px">אימון</h2><div class="mut">' + (wf.type === 'rest' ? '😴 יום מנוחה לפי התכנון' : (wfo ? wfo.ic + ' ' + wfo.label : 'אימון') + ' לפי התכנון' + (wf.time ? ' · ' + esc(wf.time) : '') + (wf.note ? ' · ' + esc(wf.note) : '')) + '</div></div>'; }
+  } else {
+    h += workoutCard(d);
+    // water
+    var ml = S.water[d] || 0, goal = (t && t.waterMl) || 2500, cups = Math.ceil(goal / 250), full = Math.floor(ml / 250);
+    h += '<div class="card"><div class="row"><h2 style="margin:0">מים</h2><span class="mut small">' + full + ' מתוך ' + cups + ' כוסות · ' + liters(ml) + ' ליטר</span><span class="sp"></span>' +
+      '<button class="iconbtn wonly" onclick="addWater(-250)" aria-label="פחות כוס">−</button><button class="iconbtn wonly" onclick="addWater(250)" aria-label="עוד כוס">+</button></div><div class="cups' + (Math.max(cups, full) > 12 ? ' many' : '') + '">';
+    for (var i = 0; i < Math.max(cups, full); i++) h += '<button class="cup' + (i < full ? ' f' : '') + '" onclick="setWater(' + ((i + 1) * 250) + ')" aria-label="' + (i + 1) + ' כוסות"></button>';
+    h += '</div></div>';
+  }
+  // meals: what was eaten, then what is still planned (faded, not counted)
+  var bm = byMeal(entries), pm = byMeal(pend), dow = dayIndex(d);
   MEALS.forEach(function (m) {
-    var items = bm[m.key], st = sumEntries(items);
+    var items = bm[m.key], pitems = pm[m.key], st = sumEntries(items);
     var time = (S.profile && S.profile.mealTimes && S.profile.mealTimes[m.key]) || m.time;
-    if (items.length && items[0].time) time = items[0].time;
-    h += '<div class="card"><div class="meal-h"><h2>' + m.label + '</h2><span class="t">' + esc(time) + '</span><span class="k">' + (items.length ? fmt(st.kcal) + ' קל׳ · ' + fmt(st.protein) + ' ג׳ חלבון' : '') + '</span></div>';
-    if (items.length) {
+    if (items.length && items[0].time) time = items[0].time; else if (pitems.length && pitems[0].time) time = pitems[0].time;
+    var kline = fut ? (pitems.length ? 'מתוכנן ' + fmt(sumEntries(pitems).kcal) + ' קל׳' : '') : (items.length ? fmt(st.kcal) + ' קל׳ · ' + fmt(st.protein) + ' ג׳ חלבון' : '');
+    h += '<div class="card"><div class="meal-h"><h2>' + m.label + '</h2><span class="t">' + esc(time) + '</span><span class="k">' + kline + '</span></div>';
+    if (items.length || pitems.length) {
       h += '<div class="items">' + items.map(function (e) {
         return '<div class="item" onclick="openEdit(\'' + esc(e.id) + '\')"><div class="n"><b>' + esc(e.name) + '</b><small>' + esc(amountText(e)) + (e.time ? ' · ' + esc(e.time) : '') + ' · ' + fmt(e.protein) + ' ג׳ חלבון</small></div><div class="kc">' + fmt(e.kcal) + '</div></div>';
+      }).join('') + pitems.map(function (e) {
+        return '<div class="item plan"><div class="n" onclick="openPlanned(\'' + esc(e.id) + '\')"><b>' + esc(e.name) + '<span class="ptag">מתוכנן</span></b><small>' + esc(amountText(e)) + ' · ' + fmt(e.protein) + ' ג׳ חלבון</small></div><div class="kc" onclick="openPlanned(\'' + esc(e.id) + '\')">' + fmt(e.kcal) + '</div>' +
+          (fut ? '' : '<button class="eatbtn wonly" onclick="eatPlanned([\'' + esc(e.id) + '\'])">אכלתי ✓</button>') + '</div>';
       }).join('') + '</div>';
     }
-    var acts = '<button class="btn sec" onclick="openAdd(\'' + m.key + '\')">+ הוספה</button>';
+    var acts = '';
+    if (!fut) acts += '<button class="btn sec" onclick="openAdd(\'' + m.key + '\')">+ הוספה</button>';
+    if (!fut && pitems.length > 1) acts += '<button class="btn sec" onclick="eatMeal(\'' + m.key + '\')">אכלתי הכל ✓</button>';
+    if (d >= today) acts += '<button class="btn sec" onclick="openAdd(\'' + m.key + '\',{mode:\'pdate\'})">+ תכנון</button>';
     var yest = entriesOn(addDays(d, -1)).filter(function (e) { return e.meal === m.key; });
-    if (!items.length && yest.length) acts += '<button class="btn sec" onclick="copyMeal(\'' + m.key + '\')">העתקה מאתמול</button>';
-    var planned = (((S.plan[String(dow)] || {})[m.key]) || {}).items || [];
-    if (!items.length && planned.length) acts += '<button class="btn sec" onclick="logPlanned(\'' + m.key + '\')">מהתכנון (' + fmt(sumEntries(planned).kcal) + ' קל׳)</button>';
+    if (!fut && !items.length && !pitems.length && yest.length) acts += '<button class="btn sec" onclick="copyMeal(\'' + m.key + '\')">העתקה מאתמול</button>';
+    var tmpl = (((S.plan[String(dow)] || {})[m.key]) || {}).items || [];
+    if (!items.length && !pitems.length && tmpl.length) acts += '<button class="btn sec" onclick="planFromTemplate(\'' + m.key + '\')">מהתבנית השבועית (' + fmt(sumEntries(tmpl).kcal) + ' קל׳)</button>';
     h += '<div class="meal-acts wonly">' + acts + '</div></div>';
   });
   // notes for the day
   var note = S.notes[d] || '';
   if (S.viewAs) { if (note) h += '<div class="card"><h2>הערות ליום</h2><div class="notetxt" dir="auto">' + esc(note) + '</div></div>'; }
-  else h += '<div class="card note"><h2>הערות ליום</h2><textarea id="noteBox" dir="auto" maxlength="2000" placeholder="אימון, שינה, איך הרגשת, מה לשפר מחר..." oninput="noteInput(this.value)" onblur="noteSave()">' + esc(note) + '</textarea><div class="st" id="noteSt"></div></div>';
+  else h += '<div class="card note"><h2>הערות ליום</h2><textarea id="noteBox" dir="auto" maxlength="2000" placeholder="' + (fut ? 'מה חשוב לזכור ליום הזה...' : 'אימון, שינה, איך הרגשת, מה לשפר מחר...') + '" oninput="noteInput(this.value)" onblur="noteSave()">' + esc(note) + '</textarea><div class="st" id="noteSt"></div></div>';
   return h;
 }
 // Daily score out of 100 (so far), the line of motivation, and the portion counters.
@@ -562,10 +594,84 @@ function copyMeal(meal) {
   var src = entriesOn(addDays(S.date, -1)).filter(function (e) { return e.meal === meal; });
   addEntries(src.map(function (e) { return { date: S.date, meal: meal, time: e.time, foodId: e.foodId, name: e.name, grams: e.grams, unit: e.unit, kcal: e.kcal, protein: e.protein, carbs: e.carbs, fat: e.fat, fiber: e.fiber }; }), 'הועתק מאתמול');
 }
-function logPlanned(meal) {
-  var dow = dayIndex(S.date), p = ((S.plan[String(dow)] || {})[meal]) || {};
-  addEntries((p.items || []).map(function (x) { return { date: S.date, meal: meal, time: p.time || mealTime(meal), foodId: x.foodId, name: x.name, grams: x.grams, unit: x.unit, kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat, fiber: x.fiber }; }), 'נרשם מהתכנון');
+// ---------- planned meals for a date ----------
+function planItem(date, meal, time, x) { return { date: date, meal: meal, time: time, foodId: x.foodId, name: x.name, grams: x.grams, unit: x.unit, kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat, fiber: x.fiber }; }
+function addPlannedItems(list, msg) {
+  if (S.viewAs || !list.length) return Promise.resolve();
+  var temp = list.map(function (e) { var x = Object.assign({}, e, { id: uid(), status: '' }); S.planned.push(x); return x; });
+  render();
+  return call('api_addPlanned', list).then(function (saved) {
+    temp.forEach(function (t, i) { var k = S.planned.indexOf(t); if (k >= 0) S.planned[k] = saved[i]; });
+    if (msg) toast(msg);
+    render();
+  }).catch(function (e) { S.planned = S.planned.filter(function (x) { return temp.indexOf(x) < 0; }); render(); fail(e); });
 }
+function templateItems(date, meal) {
+  var p = ((S.plan[String(dayIndex(date))] || {})[meal]) || {};
+  return (p.items || []).map(function (x) { return planItem(date, meal, p.time || mealTime(meal), x); });
+}
+function planFromTemplate(meal) { addPlannedItems(templateItems(S.date, meal), 'נוסף לתכנון של היום הזה מהתבנית'); }
+// Fills every meal that has nothing eaten or planned yet, from today on, from the weekly template.
+function fillFromTemplate(dates) {
+  var today = todayISO(), list = [];
+  dates.forEach(function (d) {
+    if (d < today) return;
+    MEALS.forEach(function (m) {
+      if (entriesOn(d).some(function (e) { return e.meal === m.key; }) || plannedOn(d).some(function (e) { return e.meal === m.key; })) return;
+      list = list.concat(templateItems(d, m.key));
+    });
+  });
+  if (!list.length) { toast('אין מה למלא: התבנית ריקה, או שהימים כבר מתוכננים'); return; }
+  addPlannedItems(list, 'התכנון מולא מהתבנית');
+}
+// "אכלתי ✓": the planned items become eaten entries (amount as planned, or as edited in the sheet).
+function eatPlanned(ids, edits) {
+  if (S.viewAs) return;
+  if (S.date > todayISO()) { toast('אפשר לסמן "אכלתי" רק ביום עצמו'); return; }
+  edits = edits || {};
+  var items = S.planned.filter(function (p) { return ids.indexOf(p.id) >= 0 && p.status !== 'eaten'; });
+  if (!items.length) return;
+  if (items.some(function (p) { return String(p.id).indexOf('tmp') === 0; })) { toast('רגע, עוד שומר...'); return; }
+  var isToday = S.date === todayISO(), now = nowHHMM();
+  var payload = items.map(function (p) { return Object.assign({ id: p.id, time: isToday ? now : (p.time || mealTime(p.meal)) }, edits[p.id] || {}); });
+  var temps = items.map(function (p, i) {
+    var x = Object.assign({}, p, edits[p.id] || {}, { id: uid(), time: payload[i].time }); delete x.status; delete x.logId;
+    p.status = 'eaten'; S.log.push(x); return x;
+  });
+  render();
+  call('api_eatPlanned', payload).then(function (r) {
+    (r.entries || []).forEach(function (o) {
+      var i = items.map(function (p) { return p.id; }).indexOf(o.plannedId);
+      if (i >= 0) { var k = S.log.indexOf(temps[i]); if (k >= 0) S.log[k] = o.entry; items[i].logId = o.entry.id; }
+    });
+    toast(items.length > 1 ? 'נרשם: ' + items.length + ' פריטים מהתכנון ✓' : 'נרשם ✓');
+    render();
+  }).catch(function (e) {
+    items.forEach(function (p) { p.status = ''; });
+    S.log = S.log.filter(function (x) { return temps.indexOf(x) < 0; }); render(); fail(e);
+  });
+}
+function eatMeal(meal) { eatPlanned(plannedOn(S.date).filter(function (p) { return p.meal === meal; }).map(function (p) { return p.id; })); }
+function openPlanned(id) {
+  if (S.viewAs) return;
+  var p = S.planned.filter(function (x) { return x.id === id; })[0]; if (!p) return;
+  if (String(p.id).indexOf('tmp') === 0) { toast('רגע, עוד שומר...'); return; }
+  A = { mode: 'planitem', planId: id, meal: p.meal, time: p.time || mealTime(p.meal), q: '', editGrams: p.grams, editUnit: p.unit };
+  openSheet('פריט מתוכנן', addHTML());
+  var f = S.foodsById[String(p.foodId)] || { id: p.foodId || 'x', name: p.name, kcal: p.grams ? p.kcal / p.grams * 100 : 0, protein: p.grams ? p.protein / p.grams * 100 : 0, carbs: p.grams ? p.carbs / p.grams * 100 : 0, fat: p.grams ? p.fat / p.grams * 100 : 0, fiber: p.grams ? p.fiber / p.grams * 100 : 0 };
+  S.foodsById[String(f.id)] = S.foodsById[String(f.id)] || f;
+  pickFood(f.id);
+}
+function eatFromSheet() {
+  if (!(grams() > 0)) { toast('צריך כמות'); return; }
+  var id = A.planId, it = buildItem(), ed = {}; ed[id] = it; closeSheet(); eatPlanned([id], ed);
+}
+function deletePlanned(ids, msg) {
+  var gone = S.planned.filter(function (p) { return ids.indexOf(p.id) >= 0; });
+  S.planned = S.planned.filter(function (p) { return ids.indexOf(p.id) < 0; }); render();
+  call('api_deletePlanned', ids).then(function () { toast(msg || 'הוסר מהתכנון'); }).catch(function (e) { S.planned = S.planned.concat(gone); render(); fail(e); });
+}
+function deletePlannedFromSheet() { var id = A.planId; closeSheet(); deletePlanned([id]); }
 function mealTime(meal) { return (S.profile && S.profile.mealTimes && S.profile.mealTimes[meal]) || mealOf(meal).time; }
 function currentMeal() {
   var h = new Date().getHours();
@@ -590,7 +696,7 @@ function openAdd(meal, opts) {
   opts = opts || {};
   A = { mode: opts.mode || 'log', meal: meal || (S.date === todayISO() ? currentMeal() : 'lunch'), time: '', food: null, qty: 1, unitMode: 'unit', dow: opts.dow, q: '' };
   A.time = A.mode === 'log' && S.date === todayISO() ? nowHHMM() : mealTime(A.meal);
-  openSheet(A.mode === 'plan' ? 'הוספה לתכנון · יום ' + DAY_NAMES[A.dow] : A.mode === 'pantry' ? 'מה יש לי בבית' : 'הוספת מאכל', addHTML());
+  openSheet(A.mode === 'plan' ? 'הוספה לתבנית · יום ' + DAY_NAMES[A.dow] : A.mode === 'pdate' ? 'הוספה לתכנון · ' + hebDate(S.date) : A.mode === 'pantry' ? 'מה יש לי בבית' : 'הוספת מאכל', addHTML());
   if (opts.foodId) { if (A.mode === 'pantry') pantryToggle(opts.foodId, true); else { pickFood(opts.foodId); return; } }
   setTimeout(function () { var i = document.getElementById('q'); if (i) i.focus(); }, 60);
   runSearch();
@@ -635,13 +741,20 @@ function pickFood(id) {
 function amountHTML() {
   var f = A.food;
   return '<div class="row" style="margin:6px 0 4px"><div class="sp"><b style="font-size:18px">' + esc(f.name) + '</b><div class="mut small">ל-100 גרם: ' + fmt(f.kcal) + ' קל׳ · ' + fmt(f.protein, 1) + ' ג׳ חלבון</div></div>' +
-    (A.mode !== 'edit' ? '<button class="btn ghost" onclick="backToSearch()">החלפה</button>' : '') + '</div>' +
+    (A.mode !== 'edit' && A.mode !== 'planitem' ? '<button class="btn ghost" onclick="backToSearch()">החלפה</button>' : '') + '</div>' +
     (f.unitG ? '<div class="seg" style="margin-top:10px"><button class="' + (A.unitMode === 'unit' ? 'on' : '') + '" onclick="setUnitMode(\'unit\')">' + esc(f.unit) + ' (' + fmt(f.unitG) + ' ג׳)</button><button class="' + (A.unitMode === 'g' ? 'on' : '') + '" onclick="setUnitMode(\'g\')">גרמים</button></div>' : '') +
     '<div class="qty"><button class="iconbtn" onclick="stepQty(-1)">−</button><input id="qty" type="number" inputmode="decimal" step="any" min="0" value="' + A.qty + '" oninput="A.qty=parseFloat(this.value)||0;updateNut()"><button class="iconbtn" onclick="stepQty(1)">+</button></div>' +
     (S.isExcluded(f) ? '<div class="err" style="margin:0 0 10px">המאכל הזה ברשימת המאכלים שאינך אוכל. אפשר לרשום אותו בכל זאת.</div>' : '') +
     '<div class="nut" id="nut"></div>' +
-    '<button class="btn o block" style="margin-top:14px" onclick="saveAmount()">' + (A.mode === 'edit' ? 'שמירה' : A.mode === 'plan' ? 'הוספה לתכנון' : 'הוספה ליומן') + '</button>' +
-    (A.mode === 'edit' ? '<button class="btn block delbtn" style="margin-top:8px" onclick="deleteEntry()">מחיקה מהיומן</button>' : '');
+    (A.mode === 'planitem' ? planItemButtons() :
+    '<button class="btn o block" style="margin-top:14px" onclick="saveAmount()">' + (A.mode === 'edit' ? 'שמירה' : A.mode === 'plan' ? 'הוספה לתבנית' : A.mode === 'pdate' ? 'הוספה לתכנון' : 'הוספה ליומן') + '</button>' +
+    (A.mode === 'edit' ? '<button class="btn block delbtn" style="margin-top:8px" onclick="deleteEntry()">מחיקה מהיומן</button>' : ''));
+}
+function planItemButtons() {
+  var canEat = S.date <= todayISO();
+  return (canEat ? '<button class="btn o block" style="margin-top:14px" onclick="eatFromSheet()">אכלתי ✓</button>' : '<p class="mut small" style="margin:12px 0 0">אפשר לסמן "אכלתי" רק ביום עצמו.</p>') +
+    '<button class="btn sec block" style="margin-top:8px" onclick="saveAmount()">שמירת השינוי בתכנון</button>' +
+    '<button class="btn block delbtn" style="margin-top:8px" onclick="deletePlannedFromSheet()">מחיקה מהתכנון</button>';
 }
 function backToSearch() { A.food = null; document.getElementById('pickArea').outerHTML = addHTML().replace(/^[\s\S]*?(<div id="pickArea">)/, '$1'); runSearch(); }
 function setUnitMode(m) {
@@ -671,6 +784,16 @@ function saveAmount() {
     var pm = S.plan[dow][A.meal] = S.plan[dow][A.meal] || { time: A.time, items: [] };
     pm.time = A.time || pm.time; pm.items.push(it);
     closeSheet(); render(); savePlan();
+  } else if (A.mode === 'pdate') {
+    var pd = S.date, pmeal = A.meal, ptime = A.time || mealTime(A.meal); closeSheet();
+    addPlannedItems([planItem(pd, pmeal, ptime, it)], 'נוסף לתכנון של ' + mealOf(pmeal).label);
+  } else if (A.mode === 'planitem') {
+    var pi = S.planned.filter(function (x) { return x.id === A.planId; })[0];
+    if (!pi) { closeSheet(); return; }
+    var before = Object.assign({}, pi);
+    Object.assign(pi, it, { meal: A.meal, time: A.time });
+    var pp = Object.assign({}, pi); closeSheet(); render();
+    call('api_updatePlanned', pp).then(function () { toast('התכנון עודכן'); }).catch(function (err) { Object.assign(pi, before); render(); fail(err); });
   } else if (A.mode === 'edit') {
     var e = S.log.filter(function (x) { return x.id === A.editId; })[0];
     Object.assign(e, it, { meal: A.meal, time: A.time });
@@ -695,7 +818,10 @@ function deleteEntry() {
   var id = A.editId; closeSheet();
   var e = S.log.filter(function (x) { return x.id === id; })[0];
   S.log = S.log.filter(function (x) { return x.id !== id; }); render();
-  call('api_deleteEntry', id).then(function () { toast('נמחק'); }).catch(function (err) { if (e) S.log.push(e); render(); fail(err); });
+  call('api_deleteEntry', id).then(function (r) {
+    var p = r && r.replanned && S.planned.filter(function (x) { return x.id === r.replanned; })[0];
+    if (p) { p.status = ''; p.logId = ''; render(); toast('נמחק מהיומן, וחזר לתכנון'); } else toast('נמחק');
+  }).catch(function (err) { if (e) S.log.push(e); render(); fail(err); });
 }
 
 // new food from a label (also from a barcode: found in the free database, or typed in once)
@@ -823,18 +949,25 @@ function lookupBarcode(code) {
 
 // ===================== WEEK =====================
 function viewWeek() {
-  var h = '<div class="seg" style="margin-bottom:12px"><button class="' + (S.weekMode === 'eaten' ? 'on' : '') + '" onclick="S.weekMode=\'eaten\';render()">מה אכלתי השבוע</button><button class="' + (S.weekMode === 'plan' ? 'on' : '') + '" onclick="S.weekMode=\'plan\';render()">תכנון שבועי</button></div>';
+  var h = '<div class="seg" style="margin-bottom:12px"><button class="' + (S.weekMode === 'eaten' ? 'on' : '') + '" onclick="S.weekMode=\'eaten\';render()">מה אכלתי השבוע</button><button class="' + (S.weekMode === 'plan' ? 'on' : '') + '" onclick="S.weekMode=\'plan\';render()">תבנית שבועית</button></div>';
   return h + (S.weekMode === 'plan' ? viewPlan() : viewEaten());
 }
 function viewEaten() {
   var ws = (S.profile && S.profile.weekStart) || 0, dates = weekDates(S.weekRef || todayISO(), ws), t = S.targets;
   var by = {}; dates.forEach(function (d) { by[d] = entriesOn(d); });
-  var sum = weekSummary(by, dates, t), max = Math.max.apply(null, sum.days.map(function (d) { return d.totals.kcal; }).concat([(t && t.kcal) || 2000])) * 1.08;
-  var h = '<div class="datebar"><button class="iconbtn" onclick="shiftWeek(-7)" aria-label="שבוע קודם">' + chev('right') + '</button><div class="d">' + fromISO(dates[0]).getDate() + '.' + (fromISO(dates[0]).getMonth() + 1) + ' – ' + fromISO(dates[6]).getDate() + '.' + (fromISO(dates[6]).getMonth() + 1) + '<small>' + (dates.indexOf(todayISO()) >= 0 ? 'השבוע' : 'שבוע') + '</small></div><button class="iconbtn" onclick="shiftWeek(7)" ' + (dates.indexOf(todayISO()) >= 0 ? 'disabled style="opacity:.3"' : '') + ' aria-label="שבוע הבא">' + chev('left') + '</button></div>';
+  var today = todayISO(), thisWeek = dates.indexOf(today) >= 0, lastRef = addDays(today, 56);
+  var pk = {}; dates.forEach(function (d) { pk[d] = sumEntries(plannedOn(d)).kcal; });
+  var sum = weekSummary(by, dates, t), max = Math.max.apply(null, sum.days.map(function (d) { return Math.max(d.totals.kcal, d.date > today ? pk[d.date] : 0); }).concat([(t && t.kcal) || 2000])) * 1.08;
+  var h = '<div class="datebar"><button class="iconbtn" onclick="shiftWeek(-7)" aria-label="שבוע קודם">' + chev('right') + '</button><div class="d">' + fromISO(dates[0]).getDate() + '.' + (fromISO(dates[0]).getMonth() + 1) + ' – ' + fromISO(dates[6]).getDate() + '.' + (fromISO(dates[6]).getMonth() + 1) + '<small>' + (thisWeek ? 'השבוע' : dates[0] > today ? 'שבוע מתוכנן' : 'שבוע') + '</small></div><button class="iconbtn" onclick="shiftWeek(7)" ' + (dates[0] > lastRef ? 'disabled style="opacity:.3"' : '') + ' aria-label="שבוע הבא">' + chev('left') + '</button></div>';
   h += '<div class="card"><h2>קלוריות ביום</h2><div class="wk">' + sum.days.map(function (d) {
-    var hgt = d.totals.kcal / max * 100, cls = !d.logged ? 'e' : t && t.ok && d.totals.kcal > t.kcal * 1.1 ? 'o' : '';
-    return '<div class="col' + (d.date === todayISO() ? ' today' : '') + '" onclick="S.date=\'' + d.date + '\';go(\'today\')"><small class="mut" style="font-size:11px">' + (d.logged ? fmt(d.totals.kcal) : '') + '</small><i class="' + cls + '" style="height:' + (d.logged ? hgt : 3) + '%"></i><span>' + DAY_SHORT[fromISO(d.date).getDay()] + '</span></div>';
-  }).join('') + '</div>' + (t && t.ok ? '<div class="mut small">היעד: ' + fmt(t.kcal) + ' קלוריות ביום. כתום = מעל היעד.</div>' : '') + '</div>';
+    var fu = d.date > today, pv = pk[d.date], show = fu ? pv : d.totals.kcal, has = fu ? pv > 0 : d.logged;
+    var hgt = show / max * 100, cls = fu ? (pv ? 'p' : 'e') : !d.logged ? 'e' : t && t.ok && d.totals.kcal > t.kcal * 1.1 ? 'o' : '';
+    return '<div class="col' + (d.date === today ? ' today' : '') + '" onclick="openDay(\'' + d.date + '\')"><small class="mut" style="font-size:11px">' + (has ? fmt(show) : '') + '</small><i class="' + cls + '" style="height:' + (has ? hgt : 3) + '%"></i><span>' + DAY_SHORT[fromISO(d.date).getDay()] + '</span></div>';
+  }).join('') + '</div>' + (t && t.ok ? '<div class="mut small">היעד: ' + fmt(t.kcal) + ' קלוריות ביום. כתום = מעל היעד.' + (dates[6] > today ? ' מפוספס = מתוכנן.' : '') + '</div>' : '') + '</div>';
+  // Plan vs actual for the days that already came
+  var pp = planProgress(S.planned, dates, today);
+  if (pp.total) h += '<div class="card"><div class="row"><span style="font-size:24px">📋</span><div class="sp"><b>בוצע מהתכנון: ' + pp.done + ' מתוך ' + pp.total + ' פריטים (' + pp.pct + '%)</b><div class="mut small">' + fmt(pp.kcalDone) + ' מתוך ' + fmt(pp.kcalPlanned) + ' קלוריות שתוכננו' + (thisWeek ? ', עד היום' : '') + '.</div></div></div><div class="track" style="margin-top:8px"><i style="width:' + pp.pct + '%;background:var(--g2)"></i></div></div>';
+  if (!S.viewAs && dates[6] >= today) h += '<div class="card wonly"><div class="row"><div class="sp"><b>תכנון השבוע מהתבנית</b><div class="mut small">ממלא כל ארוחה שעוד אין בה כלום' + (thisWeek ? ', מהיום והלאה' : '') + '. אפשר לשנות כל פריט אחר כך.</div></div><button class="btn sec" onclick="fillFromTemplate(weekDates(S.weekRef || todayISO(), (S.profile && S.profile.weekStart) || 0))">מילוי</button></div></div>';
   if (sum.avg) {
     h += '<div class="card"><h2>ממוצע יומי (' + sum.loggedDays + ' ימים עם רישום)</h2><div class="stat"><div><b>' + fmt(sum.avg.kcal) + '</b><span>קלוריות</span></div><div><b>' + fmt(sum.avg.protein) + '</b><span>ג׳ חלבון</span></div><div><b>' + sum.proteinDays + '/' + sum.loggedDays + '</b><span>ימים ביעד החלבון</span></div></div>';
     if (t && t.ok) {
@@ -842,7 +975,7 @@ function viewEaten() {
       h += '<p class="small mut" style="margin-bottom:0">' + (Math.abs(diff) < t.kcal * 0.05 ? 'הממוצע קרוב מאוד ליעד. מצוין.' : diff > 0 ? 'בממוצע ' + fmt(diff) + ' קלוריות מעל היעד.' : 'בממוצע ' + fmt(-diff) + ' קלוריות מתחת ליעד.') + '</p>';
     }
     h += '</div>';
-  } else h += '<div class="card empty">עוד אין רישומים בשבוע הזה.</div>';
+  } else if (dates[0] <= today) h += '<div class="card empty">עוד אין רישומים בשבוע הזה.</div>';
   var wDone = dates.filter(function (d) { return S.workouts[d]; }).length, wPlanned = dates.filter(function (d) { var w = plannedWorkout(d); return w && w.type !== 'rest'; }).length;
   if (wDone || wPlanned) h += '<div class="card"><div class="row"><span style="font-size:24px">💪</span><div class="sp"><b>' + wDone + (wPlanned ? ' מתוך ' + wPlanned : '') + ' אימונים השבוע</b><div class="mut small">' + (wPlanned && wDone >= wPlanned ? 'עמדת בתכנון. מצוין!' : wPlanned ? 'לפי התכנון השבועי.' : 'אפשר לקבוע אימונים קבועים בתכנון השבועי.') + '</div></div></div></div>';
   h += weekDaysCard(dates);
@@ -853,22 +986,28 @@ function weekDaysCard(dates) {
   var t = S.targets, today = todayISO();
   var h = '<div class="card"><h2>כל הימים</h2>';
   dates.forEach(function (d) {
-    var es = entriesOn(d), tot = sumEntries(es), bm = byMeal(es), note = S.notes[d], fut = d > today;
+    var es = entriesOn(d), tot = sumEntries(es), bm = byMeal(es), note = S.notes[d], fut = d > today, pl = plannedOn(d), pt = sumEntries(pl), pbm = byMeal(pl);
     var over = t && t.ok && tot.kcal > t.kcal * 1.1;
-    h += '<div class="day' + (fut ? ' future' : '') + (d === today ? ' today' : '') + '"><button class="dh" ' + (fut ? 'disabled' : 'onclick="S.date=\'' + d + '\';go(\'today\')"') + '><b>יום ' + DAY_NAMES[dayIndex(d)] + (S.workouts[d] ? '<span class="wbadge">' + (workoutOf(S.workouts[d]) || { ic: '✨' }).ic + ' ' + (workoutOf(S.workouts[d]) || { label: 'אימון' }).label + '</span>' : '') + '</b><span class="mut small">' + fromISO(d).getDate() + '.' + (fromISO(d).getMonth() + 1) + '</span>' +
-      '<span class="k' + (over ? ' o' : '') + '">' + (es.length ? fmt(tot.kcal) + (t && t.ok ? ' / ' + fmt(t.kcal) : '') + ' קל׳ · ' + fmt(tot.protein) + ' ג׳ חלבון' : (fut ? '' : 'לא נרשם')) + '</span>' + (fut ? '' : chev('left')) + '</button>';
+    h += '<div class="day' + (fut ? ' future' : '') + (d === today ? ' today' : '') + '"><button class="dh" onclick="openDay(\'' + d + '\')"><b>יום ' + DAY_NAMES[dayIndex(d)] + (S.workouts[d] ? '<span class="wbadge">' + (workoutOf(S.workouts[d]) || { ic: '✨' }).ic + ' ' + (workoutOf(S.workouts[d]) || { label: 'אימון' }).label + '</span>' : '') + '</b><span class="mut small">' + fromISO(d).getDate() + '.' + (fromISO(d).getMonth() + 1) + '</span>' +
+      '<span class="k' + (over ? ' o' : '') + '">' + (fut ? (pl.length ? 'מתוכנן ' + fmt(pt.kcal) + ' קל׳ · ' + fmt(pt.protein) + ' ג׳ חלבון' : 'אין תכנון') : es.length ? fmt(tot.kcal) + (t && t.ok ? ' / ' + fmt(t.kcal) : '') + ' קל׳ · ' + fmt(tot.protein) + ' ג׳ חלבון' : 'לא נרשם') + '</span>' + chev('left') + '</button>';
     MEALS.forEach(function (m) {
       var it = bm[m.key]; if (!it.length) return;
       var names = it.map(function (e) { return e.name; }).join(', ');
       h += '<div class="ml"><b>' + m.label + '</b>' + (it[0].time ? ' <span>' + esc(it[0].time) + '</span>' : '') + ' <span>· ' + fmt(sumEntries(it).kcal) + ' קל׳:</span> ' + esc(names.length > 140 ? names.slice(0, 140) + '...' : names) + '</div>';
+    });
+    MEALS.forEach(function (m) {
+      var it = pbm[m.key]; if (!it.length) return;
+      var names = it.map(function (e) { return e.name; }).join(', ');
+      h += '<div class="ml pl"><b>' + m.label + '</b> <span>· ' + (fut ? 'מתוכנן' : 'מתוכנן ולא סומן') + ' ' + fmt(sumEntries(it).kcal) + ' קל׳:</span> ' + esc(names.length > 140 ? names.slice(0, 140) + '...' : names) + '</div>';
     });
     if (note) h += '<div class="notetxt" dir="auto">📝 ' + esc(note) + '</div>';
     h += '</div>';
   });
   return h + '</div>';
 }
+function openDay(d) { ensureRange(d).then(function () { S.date = d; go('today'); }).catch(fail); }
 function shiftWeek(n) {
-  var ref = addDays(S.weekRef || todayISO(), n); if (ref > todayISO()) ref = todayISO();
+  var ref = addDays(S.weekRef || todayISO(), n), maxRef = addDays(todayISO(), 63); if (ref > maxRef) ref = maxRef;
   ensureRange(addDays(ref, -7)).then(function () { S.weekRef = ref; render(); }).catch(fail);
 }
 function viewPlan() {
@@ -895,7 +1034,7 @@ function viewPlan() {
   h += '<div class="card wonly"><h2>העתקת יום ' + DAY_NAMES[dow] + '</h2><div class="scroll-x">';
   for (var j = 0; j < 7; j++) if (j !== dow) h += '<button class="chip" onclick="copyPlanDay(' + dow + ',' + j + ')">ל' + DAY_NAMES[j] + '</button>';
   h += '<button class="chip" onclick="copyPlanDay(' + dow + ',\'all\')">לכל השבוע</button></div>';
-  h += '<p class="mut small" style="margin-bottom:0">ההעתקה כוללת את הארוחות ואת האימון. במסך "היום" יופיע כפתור "מהתכנון" שרושם ארוחה בלחיצה.</p></div>';
+  h += '<p class="mut small" style="margin-bottom:0">ההעתקה כוללת את הארוחות ואת האימון. התבנית לא נספרת כאכילה: במסך היום, או ב"מה אכלתי השבוע", ממלאים ממנה תכנון לימים מסוימים, ואז מסמנים "אכלתי ✓" על מה שנאכל.</p></div>';
   return h;
 }
 function setPlanTime(dow, meal, v) { S.plan[dow] = S.plan[dow] || {}; S.plan[dow][meal] = S.plan[dow][meal] || { items: [] }; S.plan[dow][meal].time = v; savePlan(); }
@@ -1227,7 +1366,7 @@ function removeUser(e) {
 document.addEventListener('visibilitychange', function () {
   if (document.hidden) { S.hiddenAt = Date.now(); if (noteDate) noteSave(); return; }
   if (!S.boot || !S.hiddenAt || Date.now() - S.hiddenAt < 5 * 60 * 1000) return;
-  if (document.getElementById('sheet').classList.contains('open') || S.log.some(function (e) { return String(e.id).indexOf('tmp') === 0; })) return;
+  if (document.getElementById('sheet').classList.contains('open') || S.log.concat(S.planned).some(function (e) { return String(e.id).indexOf('tmp') === 0; })) return;
   var wasToday = S.date === S.lastToday, tab = S.tab, foc = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName);
   if (foc) return;
   call('api_bootstrap', todayISO(), S.viewAs || '').then(function (b) {

@@ -25,6 +25,10 @@
   for (var j = 21; j >= 0; j--) db.weights.push({ date: add(today, -j), kg: Math.round((86.2 - (21 - j) * 0.08 + (j % 3) * 0.15) * 10) / 10 });
   db.plan.workouts = { '0': { type: 'strength', time: '18:00', note: 'חזה וגב' }, '2': { type: 'cardio', time: '07:00', note: '5 ק״מ' }, '4': { type: 'strength', time: '18:00', note: 'רגליים' }, '6': { type: 'rest' } };
   db.workouts = [{ date: add(today, -1), type: 'walk' }, { date: add(today, -3), type: 'strength' }];
+  var pe = function (d, meal, fid, name, g, unit, k, p, st) { var x = e(d, meal, '', fid, name, g, unit, k, p, 0, 0, 0); x.id = 'p' + d + meal + fid; x.status = st || ''; x.logId = ''; return x; };
+  db.planned = [pe(today, 'dinner', '1298', 'סלמון אפוי בלי שמן', 150, 'נתח', 246, 39.8), pe(today, 'dinner', '2721', 'אורז לבן, מבושל', 160, 'כוס', 208, 4.3),
+    pe(add(today, -1), 'breakfast', '494', 'קוטג\' 5%', 250, 'גביע', 238, 27.5, 'eaten'), pe(add(today, -1), 'lunch', '825', 'חזה עוף במחבת, בלי שמן', 120, 'נתח', 211, 39.6),
+    pe(add(today, 1), 'lunch', '825', 'חזה עוף במחבת, בלי שמן', 150, 'נתח', 264, 49.5), pe(add(today, 1), 'breakfast', '494', 'קוטג\' 5%', 250, 'גביע', 238, 27.5)];
   db.notes = [{ date: today, text: 'אימון כוח בבוקר, 45 דקות. ישנתי 7 שעות.' }, { date: add(today, -2), text: 'יום עמוס, אכלתי מאוחר.' }];
   // A second demo user, so the owner's "view" button has someone to show.
   var other = {
@@ -40,12 +44,12 @@
       var u = who(as);
       return { email: 'demo@example.com', viewing: as === OTHER ? OTHER : null, isOwner: true, appName: APP_NAME, version: APP_VERSION, today: today, users: ['demo@example.com', OTHER],
         userNames: { 'demo@example.com': 'שקד', 'wife@example.com': 'נועה' },
-        profile: u.profile, plan: u.plan, log: u.log, recentIds: ['494', '8348', '825'], weights: u.weights, water: u.water, notes: u.notes, workouts: u.workouts, customFoods: db.foods, foodsVersion: '__FOODS_VERSION__' };
+        profile: u.profile, plan: u.plan, log: u.log, recentIds: ['494', '8348', '825'], weights: u.weights, water: u.water, notes: u.notes, workouts: u.workouts, planned: u.planned || [], customFoods: db.foods, foodsVersion: '__FOODS_VERSION__' };
     },
     api_getFoods: function () { return FOODS; },
     api_getRange: function (a, b, as) {
       var u = who(as), f = function (x) { return x.date >= a && x.date <= b; };
-      return { log: u.log.filter(f), notes: u.notes.filter(f), water: u.water.filter(f), workouts: u.workouts.filter(f) };
+      return { log: u.log.filter(f), notes: u.notes.filter(f), water: u.water.filter(f), workouts: u.workouts.filter(f), planned: (u.planned || []).filter(f) };
     },
     api_setWorkout: function (d, t) { db.workouts = db.workouts.filter(function (x) { return x.date !== d; }); if (t) db.workouts.push({ date: d, type: t }); return { ok: true }; },
     api_saveNote: function (d, t) { db.notes = db.notes.filter(function (x) { return x.date !== d; }); if (String(t).trim()) db.notes.push({ date: d, text: t }); return { ok: true }; },
@@ -58,6 +62,10 @@
     api_setWater: function () { return { ok: true }; },
     api_addFood: function (f) { f.id = 'u' + (++id); f.custom = true; f.mine = true; db.foods.unshift(f); return f; },
     api_addUser: function (em) { return { users: ['demo@example.com', 'wife@example.com', em], shared: !/noshare/.test(em), sheetUrl: 'https://docs.google.com/spreadsheets/d/demo/edit', error: /noshare/.test(em) ? 'demo: sharing refused' : '' }; },
+    api_addPlanned: function (list) { return list.map(function (x) { var y = JSON.parse(JSON.stringify(x)); y.id = 'p' + (++id); y.status = ''; y.logId = ''; db.planned.push(y); return y; }); },
+    api_updatePlanned: function () { return { ok: true }; },
+    api_deletePlanned: function (ids) { db.planned = db.planned.filter(function (p) { return ids.indexOf(p.id) < 0; }); return { ok: true }; },
+    api_eatPlanned: function (items) { return { entries: items.map(function (it) { var p = db.planned.filter(function (x) { return x.id === it.id; })[0]; p.status = 'eaten'; var y = Object.assign({}, p, it, { id: 'm' + (++id) }); delete y.status; delete y.logId; db.log.push(y); p.logId = y.id; return { plannedId: p.id, entry: y }; }) }; },
     api_removeUser: function (em) { return ['demo@example.com']; }
   };
   function runner(ok, bad) {

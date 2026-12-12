@@ -2,7 +2,7 @@
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.3.0';
+var APP_VERSION = '1.4.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
@@ -625,6 +625,19 @@ function pantryMeals(opts) {
   return { ok: out.length > 0, reason: out.length ? '' : 'no_fit', options: out, budget: Math.round(budget), proteinTarget: Math.round(pTarget) };
 }
 
+// Plan vs actual. planned: items planned for dates (status '' = still planned, 'eaten' = done with "אכלתי").
+// Counts only days up to today, because a future day can't be done yet.
+function planProgress(planned, dates, today) {
+  var total = 0, done = 0, kcalPlanned = 0, kcalDone = 0;
+  (planned || []).forEach(function (p) {
+    if (dates.indexOf(p.date) < 0 || p.date > today) return;
+    total++; kcalPlanned += Number(p.kcal) || 0;
+    if (p.status === 'eaten') { done++; kcalDone += Number(p.kcal) || 0; }
+  });
+  return { total: total, done: done, pct: total ? Math.round(done / total * 100) : 0, kcalPlanned: Math.round(kcalPlanned), kcalDone: Math.round(kcalDone) };
+}
+function pendingPlanned(planned, date) { return (planned || []).filter(function (p) { return p.date === date && p.status !== 'eaten'; }); }
+
 function isValidEmail(e) { return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(String(e || '').trim()); }
 function normEmail(e) { return String(e || '').trim().toLowerCase(); }
 
@@ -635,7 +648,7 @@ if (typeof module !== 'undefined') {
     weekStartOf: weekStartOf, weekDates: weekDates, normalizeHe: normalizeHe, searchFoods: searchFoods, parseFoods: parseFoods,
     weightTrend: weightTrend, coachTips: coachTips, EXCLUDE_PRESETS: EXCLUDE_PRESETS, makeExcluder: makeExcluder, produceGroup: produceGroup,
     portionsFor: portionsFor, dayScore: dayScore, motivationFor: motivationFor, MOTIVATION: MOTIVATION, pantryMeals: pantryMeals, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,
-    weekSummary: weekSummary, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
+    weekSummary: weekSummary, planProgress: planProgress, pendingPlanned: pendingPlanned, isValidEmail: isValidEmail, normEmail: normEmail, defaultProfile: defaultProfile, hebDate: hebDate, DAY_SHORT: DAY_SHORT
   };
 }
 
@@ -657,7 +670,10 @@ var TABS = {
   water: { name: 'מים', cols: ['email', 'date', 'ml'] },
   foods: { name: 'מאכלים שלי', cols: ['id', 'email', 'name', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'unit', 'unitG', 'shared', 'createdAt', 'barcode'] },
   notes: { name: 'הערות', cols: ['email', 'date', 'text', 'updatedAt'] },
-  workouts: { name: 'אימונים', cols: ['email', 'date', 'type', 'updatedAt'] }
+  workouts: { name: 'אימונים', cols: ['email', 'date', 'type', 'updatedAt'] },
+  // Meals planned for a specific date. They never count as eaten: "אכלתי" copies one into the log
+  // (status 'eaten', logId = the log row), so the week can show how much of the plan was done.
+  planned: { name: 'תכנון לפי תאריך', cols: ['id', 'email', 'date', 'meal', 'time', 'foodId', 'name', 'grams', 'unit', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'status', 'logId', 'createdAt'] }
 };
 var WORKOUT_TYPES = WORKOUTS.map(function (w) { return w.key; });
 
@@ -792,7 +808,8 @@ function rangeFor_(email, from, to) {
     log: rows_('log').filter(inRange).map(cleanEntry_),
     notes: rows_('notes').filter(inRange).map(function (r) { return { date: String(r.date), text: String(r.text) }; }),
     water: rows_('water').filter(inRange).map(function (r) { return { date: String(r.date), ml: Number(r.ml) }; }),
-    workouts: rows_('workouts').filter(inRange).map(function (r) { return { date: String(r.date), type: String(r.type) }; })
+    workouts: rows_('workouts').filter(inRange).map(function (r) { return { date: String(r.date), type: String(r.type) }; }),
+    planned: rows_('planned').filter(inRange).map(cleanPlanned_)
   };
 }
 
@@ -829,6 +846,7 @@ function api_bootstrap(dateStr, asEmail) {
     water: range.water,
     notes: range.notes,
     workouts: range.workouts,
+    planned: range.planned,
     customFoods: foods.map(function (r) {
       return { id: String(r.id), name: r.name, kcal: +r.kcal, protein: +r.protein, carbs: +r.carbs, fat: +r.fat, fiber: +r.fiber, unit: r.unit, unitG: +r.unitG, barcode: unq_(r.barcode), custom: true, mine: r.email === email };
     }),
@@ -908,7 +926,83 @@ function api_deleteEntry(id) {
   return withLock_(function () {
     var r = rows_('log').filter(function (x) { return x.id === id && x.email === email; })[0];
     if (r) sheet_('log').deleteRow(r._row);
+    // An entry that came from the plan: the planned item goes back to "planned".
+    var p = rows_('planned').filter(function (x) { return x.email === email && x.logId === id && id; })[0];
+    if (p) { var o = plannedRow_(p); o.status = ''; o.logId = ''; writeRow_('planned', p._row, o); return { ok: true, replanned: String(p.id) }; }
     return { ok: true };
+  });
+}
+
+// ---------- meals planned for a date ----------
+function cleanPlanned_(r) { var e = cleanEntry_(r); e.status = String(r.status || ''); e.logId = String(r.logId || ''); return e; }
+// A row read from the sheet, ready to write back (text cells keep their plain-text apostrophe).
+function plannedRow_(r) {
+  var o = {};
+  TABS.planned.cols.forEach(function (c) { o[c] = r[c]; });
+  ['date', 'time', 'createdAt'].forEach(function (k) { o[k] = textDate_(unq_(r[k])); });
+  ['foodId', 'name', 'unit'].forEach(function (k) { o[k] = str_(unq_(r[k]), k === 'name' ? 120 : 40); });
+  return o;
+}
+function api_addPlanned(list) {
+  var email = auth_();
+  if (!list || !list.length) return [];
+  if (list.length > 80) throw new Error('יותר מדי פריטים בבת אחת.');
+  return withLock_(function () {
+    var rows = list.map(function (e) {
+      var x = entryFromClient_(email, e); x.id = 'p' + Utilities.getUuid(); x.createdAt = now_t_(); x.status = ''; x.logId = ''; return x;
+    });
+    var cols = TABS.planned.cols, sh = sheet_('planned');
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, cols.length).setValues(rows.map(function (o) { return cols.map(function (c) { return o[c] === undefined ? '' : o[c]; }); }));
+    return rows.map(function (r) { ['date', 'time', 'foodId', 'name', 'unit', 'createdAt'].forEach(function (k) { r[k] = unq_(r[k]); }); return cleanPlanned_(r); });
+  });
+}
+function api_updatePlanned(e) {
+  var email = auth_();
+  return withLock_(function () {
+    var r = rows_('planned').filter(function (x) { return x.id === e.id && x.email === email; })[0];
+    if (!r) throw new Error('הפריט לא נמצא בתכנון.');
+    var o = entryFromClient_(email, e); o.id = r.id; o.createdAt = textDate_(String(r.createdAt)); o.status = r.status || ''; o.logId = r.logId || '';
+    writeRow_('planned', r._row, o);
+    return { ok: true };
+  });
+}
+function api_deletePlanned(ids) {
+  var email = auth_();
+  ids = [].concat(ids || []).map(String);
+  return withLock_(function () {
+    var rs = rows_('planned').filter(function (x) { return x.email === email && ids.indexOf(String(x.id)) >= 0; });
+    rs.sort(function (a, b) { return b._row - a._row; }).forEach(function (r) { sheet_('planned').deleteRow(r._row); });
+    return { ok: true, deleted: rs.length };
+  });
+}
+// "אכלתי": each planned item goes into the log with the amount the user confirmed, and is marked eaten.
+// items: [{id, time, grams, unit, kcal, protein, carbs, fat, fiber}]
+function api_eatPlanned(items) {
+  var email = auth_();
+  if (!items || !items.length) return { entries: [] };
+  if (items.length > 40) throw new Error('יותר מדי פריטים בבת אחת.');
+  var today = today_();
+  return withLock_(function () {
+    var all = rows_('planned').filter(function (x) { return x.email === email; });
+    var out = [];
+    items.forEach(function (it) {
+      var r = all.filter(function (x) { return String(x.id) === String(it.id); })[0];
+      if (!r) throw new Error('פריט מהתכנון לא נמצא. מרעננים ומנסים שוב.');
+      if (r.status === 'eaten') return;
+      if (String(r.date) > today) throw new Error('אי אפשר לסמן "אכלתי" על יום שעוד לא הגיע.');
+      var e = entryFromClient_(email, {
+        date: String(r.date), meal: r.meal, time: it.time || r.time, foodId: r.foodId, name: r.name,
+        grams: it.grams !== undefined ? it.grams : r.grams, unit: it.unit !== undefined ? it.unit : r.unit,
+        kcal: it.kcal !== undefined ? it.kcal : r.kcal, protein: it.protein !== undefined ? it.protein : r.protein,
+        carbs: it.carbs !== undefined ? it.carbs : r.carbs, fat: it.fat !== undefined ? it.fat : r.fat, fiber: it.fiber !== undefined ? it.fiber : r.fiber
+      });
+      e.id = Utilities.getUuid(); e.createdAt = now_t_();
+      append_('log', e);
+      var o = plannedRow_(r); o.status = 'eaten'; o.logId = e.id; writeRow_('planned', r._row, o);
+      ['date', 'time', 'foodId', 'name', 'unit', 'createdAt'].forEach(function (k) { e[k] = unq_(e[k]); });
+      out.push({ plannedId: String(r.id), entry: cleanEntry_(e) });
+    });
+    return { entries: out };
   });
 }
 
