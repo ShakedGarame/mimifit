@@ -347,13 +347,13 @@ nav.tabs button.on span{background:var(--gl);border-radius:999px;padding:1px 12p
   .item{padding:12px 6px;border-radius:10px}
   .item .n b{white-space:normal}
   .scroll-x{flex-wrap:wrap;overflow:visible}
-  .flow{max-width:860px;margin:0 auto}
+  .flow,.app:not([data-tab=today]) header.top,.app:not([data-tab=today]) .viewbar{max-width:860px;margin-inline:auto}
   .sheet{top:50%;bottom:auto;transform:translateY(-50%);border-radius:22px;max-height:86vh;width:600px;max-width:92vw}
   .toast{bottom:40px}
   .btn:hover{filter:brightness(.96)}
   .item:hover{background:#f8faf9}
 }
-@media (min-width:1500px){ .tgrid{grid-template-columns:minmax(0,1fr) 420px;max-width:1280px} .flow{max-width:960px} }
+@media (min-width:1500px){ .tgrid{grid-template-columns:minmax(0,1fr) 420px;max-width:1280px} .flow,.app:not([data-tab=today]) header.top,.app:not([data-tab=today]) .viewbar{max-width:960px} }
 </style>
 </head>
 <body>
@@ -1284,6 +1284,7 @@ function render() {
   var h = '<header class="top">' + LOGO + '<h1>' + esc(S.boot.appName) + '</h1>' + (TAB_TITLES[S.tab] ? '<span class="ttl">' + TAB_TITLES[S.tab] + '</span>' : '') + '</header>';
   if (S.viewAs) h += '<div class="viewbar"><span>👀 צפייה בנתונים של <b dir="auto">' + esc((S.profile && S.profile.name) || S.viewAs) + '</b>, לקריאה בלבד</span><button class="btn sec" onclick="viewAs(null)">חזרה לנתונים שלי</button></div>';
   var fn = { today: viewToday, week: viewWeek, coach: viewCoach, profile: viewProfile }[S.tab] || viewToday;
+  document.getElementById('app').setAttribute('data-tab', S.tab);
   document.getElementById('app').innerHTML = h + (S.tab === 'today' ? fn() : '<div class="flow">' + fn() + '</div>');
   if (S.tab === 'coach' && S.coachMode === 'weight') drawWeightChart();
   document.querySelectorAll('#app .scroll-x .chip.on').forEach(function (c) { var r = c.parentNode, cr = c.getBoundingClientRect(), rr = r.getBoundingClientRect(); if (cr.left < rr.left) r.scrollLeft -= rr.left - cr.left + 12; else if (cr.right > rr.right) r.scrollLeft += cr.right - rr.right + 12; });
@@ -1645,6 +1646,7 @@ function openSheet(title, html) {
   document.getElementById('sheetBody').innerHTML = html;
   document.getElementById('sheet').classList.add('open'); document.getElementById('sheetBg').classList.add('open');
 }
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.getElementById('sheet').classList.contains('open')) closeSheet(); });
 function closeSheet() {
   var wasPantry = A && A.mode === 'pantry';
   document.getElementById('sheet').classList.remove('open'); document.getElementById('sheetBg').classList.remove('open'); A = null;
