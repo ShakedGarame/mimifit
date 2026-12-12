@@ -11,8 +11,10 @@ var TABS = {
   weight: { name: 'משקל', cols: ['email', 'date', 'kg'] },
   water: { name: 'מים', cols: ['email', 'date', 'ml'] },
   foods: { name: 'מאכלים שלי', cols: ['id', 'email', 'name', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'unit', 'unitG', 'shared', 'createdAt'] },
-  notes: { name: 'הערות', cols: ['email', 'date', 'text', 'updatedAt'] }
+  notes: { name: 'הערות', cols: ['email', 'date', 'text', 'updatedAt'] },
+  workouts: { name: 'אימונים', cols: ['email', 'date', 'type', 'updatedAt'] }
 };
+var WORKOUT_TYPES = WORKOUTS.map(function (w) { return w.key; });
 
 function props_() { return PropertiesService.getScriptProperties(); }
 function me_() { return normEmail(Session.getActiveUser().getEmail()); }
@@ -37,7 +39,7 @@ function doGet(e) {
   else t = HtmlService.createTemplateFromFile('Index');
   t.email = email;
   t.appName = APP_NAME;
-  t.url = ScriptApp.getService().getUrl();
+  try { t.url = ScriptApp.getService().getUrl(); } catch (err) { t.url = ''; }
   var out = t.evaluate().setTitle(APP_NAME)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
@@ -114,6 +116,7 @@ function now_() { return Utilities.formatDate(new Date(), 'Asia/Jerusalem', "yyy
 function today_() { return Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd'); }
 // Plain-text dates in the sheet, so Sheets never turns them into Date objects in another time zone.
 function textDate_(s) { return "'" + s; }
+function now_t_() { return textDate_(now_()); }
 function cleanEntry_(e) {
   return {
     id: e.id, email: e.email, date: String(e.date), meal: e.meal, time: String(e.time || ''), foodId: String(e.foodId || ''),
@@ -121,7 +124,10 @@ function cleanEntry_(e) {
     carbs: Number(e.carbs) || 0, fat: Number(e.fat) || 0, fiber: Number(e.fiber) || 0, createdAt: e.createdAt
   };
 }
-function str_(s, max) { return String(s === undefined || s === null ? '' : s).replace(/^[=+\-@]/, "'$&").slice(0, max || 200); }
+// Text for a sheet cell. The leading apostrophe makes Sheets keep it as plain text, so a name like "1/2" never turns
+// into a date and "=..." never runs as a formula. Sheets hides the apostrophe, so reads come back without it.
+function str_(s, max) { var t = String(s === undefined || s === null ? '' : s).slice(0, max || 200); return t ? "'" + t : ''; }
+function unq_(s) { return String(s === undefined || s === null ? '' : s).replace(/^'/, ''); }
 
 // Whose data a read is for: the caller's own, or, for the owner only, any allowed user's (read-only).
 function target_(me, asEmail) {
@@ -137,7 +143,8 @@ function rangeFor_(email, from, to) {
   return {
     log: rows_('log').filter(inRange).map(cleanEntry_),
     notes: rows_('notes').filter(inRange).map(function (r) { return { date: String(r.date), text: String(r.text) }; }),
-    water: rows_('water').filter(inRange).map(function (r) { return { date: String(r.date), ml: Number(r.ml) }; })
+    water: rows_('water').filter(inRange).map(function (r) { return { date: String(r.date), ml: Number(r.ml) }; }),
+    workouts: rows_('workouts').filter(inRange).map(function (r) { return { date: String(r.date), type: String(r.type) }; })
   };
 }
 
@@ -173,6 +180,7 @@ function api_bootstrap(dateStr, asEmail) {
     weights: rows_('weight').filter(function (r) { return r.email === email; }).map(function (r) { return { date: String(r.date), kg: Number(r.kg) }; }),
     water: range.water,
     notes: range.notes,
+    workouts: range.workouts,
     customFoods: foods.map(function (r) {
       return { id: String(r.id), name: r.name, kcal: +r.kcal, protein: +r.protein, carbs: +r.carbs, fat: +r.fat, fiber: +r.fiber, unit: r.unit, unitG: +r.unitG, custom: true, mine: r.email === email };
     }),
@@ -192,7 +200,7 @@ function api_saveNote(date, text) {
   return withLock_(function () {
     var r = rows_('notes').filter(function (x) { return x.email === email && String(x.date) === date; })[0];
     if (!t.trim()) { if (r) sheet_('notes').deleteRow(r._row); return { ok: true }; }
-    var o = { email: email, date: textDate_(date), text: str_(t, 2000), updatedAt: now_() };
+    var o = { email: email, date: textDate_(date), text: str_(t, 2000), updatedAt: now_t_() };
     if (r) writeRow_('notes', r._row, o); else append_('notes', o);
     return { ok: true };
   });
@@ -206,8 +214,8 @@ function api_saveProfile(profile) {
   if (json.length > 20000) throw new Error('הפרופיל גדול מדי.');
   return withLock_(function () {
     var r = rows_('profile').filter(function (x) { return x.email === email; })[0];
-    if (r) writeRow_('profile', r._row, { email: email, json: json, updatedAt: now_() });
-    else append_('profile', { email: email, json: json, updatedAt: now_() });
+    var o = { email: email, json: "'" + json, updatedAt: now_t_() };
+    if (r) writeRow_('profile', r._row, o); else append_('profile', o);
     return { ok: true };
   });
 }
@@ -220,7 +228,7 @@ function entryFromClient_(email, e) {
     time: textDate_(String(e.time || '').slice(0, 5)), foodId: str_(e.foodId, 40), name: str_(e.name, 120),
     grams: Number(e.grams) || 0, unit: str_(e.unit, 40),
     kcal: Number(e.kcal) || 0, protein: Number(e.protein) || 0, carbs: Number(e.carbs) || 0, fat: Number(e.fat) || 0, fiber: Number(e.fiber) || 0,
-    createdAt: e.createdAt || now_()
+    createdAt: textDate_(unq_(e.createdAt) || now_())
   };
 }
 
@@ -229,10 +237,10 @@ function api_addEntries(list) {
   if (!list || !list.length) return [];
   if (list.length > 60) throw new Error('יותר מדי פריטים בבת אחת.');
   return withLock_(function () {
-    var rows = list.map(function (e) { var x = entryFromClient_(email, e); x.id = Utilities.getUuid(); x.createdAt = now_(); return x; });
+    var rows = list.map(function (e) { var x = entryFromClient_(email, e); x.id = Utilities.getUuid(); x.createdAt = now_t_(); return x; });
     var cols = TABS.log.cols, sh = sheet_('log');
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, cols.length).setValues(rows.map(function (o) { return cols.map(function (c) { return o[c]; }); }));
-    return rows.map(function (r) { r.date = String(r.date).replace(/^'/, ''); r.time = String(r.time).replace(/^'/, ''); return cleanEntry_(r); });
+    return rows.map(function (r) { ['date', 'time', 'foodId', 'name', 'unit', 'createdAt'].forEach(function (k) { r[k] = unq_(r[k]); }); return cleanEntry_(r); });
   });
 }
 
@@ -241,7 +249,7 @@ function api_updateEntry(e) {
   return withLock_(function () {
     var r = rows_('log').filter(function (x) { return x.id === e.id && x.email === email; })[0];
     if (!r) throw new Error('הפריט לא נמצא.');
-    var o = entryFromClient_(email, e); o.id = r.id; o.createdAt = r.createdAt;
+    var o = entryFromClient_(email, e); o.id = r.id; o.createdAt = textDate_(String(r.createdAt));
     writeRow_('log', r._row, o);
     return { ok: true };
   });
@@ -262,8 +270,8 @@ function api_savePlan(plan) {
   if (json.length > 45000) throw new Error('התכנון גדול מדי.');
   return withLock_(function () {
     var r = rows_('plan').filter(function (x) { return x.email === email; })[0];
-    if (r) writeRow_('plan', r._row, { email: email, json: json, updatedAt: now_() });
-    else append_('plan', { email: email, json: json, updatedAt: now_() });
+    var o = { email: email, json: "'" + json, updatedAt: now_t_() };
+    if (r) writeRow_('plan', r._row, o); else append_('plan', o);
     return { ok: true };
   });
 }
@@ -292,16 +300,31 @@ function api_setWater(date, ml) {
   return upsertByDate_('water', email, date, 'ml', Math.max(0, Math.min(10000, Number(ml) || 0)));
 }
 
+// A workout done on a date (type from WORKOUT_TYPES), or type '' to clear it.
+function api_setWorkout(date, type) {
+  var email = auth_();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('תאריך לא תקין');
+  var t = String(type || '');
+  if (t && WORKOUT_TYPES.indexOf(t) < 0) throw new Error('סוג אימון לא תקין');
+  return withLock_(function () {
+    var r = rows_('workouts').filter(function (x) { return x.email === email && String(x.date) === date; })[0];
+    if (!t) { if (r) sheet_('workouts').deleteRow(r._row); return { ok: true }; }
+    var o = { email: email, date: textDate_(date), type: t, updatedAt: now_t_() };
+    if (r) writeRow_('workouts', r._row, o); else append_('workouts', o);
+    return { ok: true };
+  });
+}
+
 function api_addFood(f) {
   var email = auth_();
   if (!f || !String(f.name || '').trim()) throw new Error('צריך שם למאכל.');
   var o = {
     id: 'u' + Utilities.getUuid().slice(0, 8), email: email, name: str_(String(f.name).trim(), 80),
     kcal: Number(f.kcal) || 0, protein: Number(f.protein) || 0, carbs: Number(f.carbs) || 0, fat: Number(f.fat) || 0, fiber: Number(f.fiber) || 0,
-    unit: str_(f.unit, 30), unitG: Number(f.unitG) || 0, shared: !!f.shared, createdAt: now_()
+    unit: str_(f.unit, 30), unitG: Number(f.unitG) || 0, shared: !!f.shared, createdAt: now_t_()
   };
   withLock_(function () { append_('foods', o); });
-  return { id: o.id, name: o.name, kcal: o.kcal, protein: o.protein, carbs: o.carbs, fat: o.fat, fiber: o.fiber, unit: o.unit, unitG: o.unitG, custom: true, mine: true };
+  return { id: o.id, name: unq_(o.name), kcal: o.kcal, protein: o.protein, carbs: o.carbs, fat: o.fat, fiber: o.fiber, unit: unq_(o.unit), unitG: o.unitG, custom: true, mine: true };
 }
 
 function api_deleteFood(id) {

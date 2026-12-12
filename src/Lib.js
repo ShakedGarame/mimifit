@@ -2,7 +2,7 @@
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.1.0';
+var APP_VERSION = '1.2.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
@@ -19,6 +19,15 @@ var ACTIVITY = [
   { key: 'very', label: 'פעיל מאוד (עבודה פיזית ואימונים)', factor: 1.9 }
 ];
 
+var WORKOUTS = [
+  { key: 'strength', label: 'כוח', ic: '🏋️' },
+  { key: 'cardio', label: 'אירובי', ic: '🏃' },
+  { key: 'walk', label: 'הליכה', ic: '🚶' },
+  { key: 'mobility', label: 'גמישות', ic: '🧘' },
+  { key: 'sport', label: 'ספורט', ic: '⚽' },
+  { key: 'other', label: 'אחר', ic: '✨' }
+];
+function workoutOf(key) { for (var i = 0; i < WORKOUTS.length; i++) if (WORKOUTS[i].key === key) return WORKOUTS[i]; return null; }
 var GOALS = [
   { key: 'lose', label: 'ירידה' },
   { key: 'maintain', label: 'שמירה' },
@@ -365,7 +374,7 @@ function normEmail(e) { return String(e || '').trim().toLowerCase(); }
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    APP_NAME: APP_NAME, MEALS: MEALS, ACTIVITY: ACTIVITY, GOALS: GOALS, calcBMR: calcBMR, calcTargets: calcTargets,
+    APP_NAME: APP_NAME, MEALS: MEALS, WORKOUTS: WORKOUTS, workoutOf: workoutOf, ACTIVITY: ACTIVITY, GOALS: GOALS, calcBMR: calcBMR, calcTargets: calcTargets,
     nutrientsFor: nutrientsFor, sumEntries: sumEntries, byMeal: byMeal, toISO: toISO, fromISO: fromISO, addDays: addDays,
     weekStartOf: weekStartOf, weekDates: weekDates, normalizeHe: normalizeHe, searchFoods: searchFoods, parseFoods: parseFoods,
     weightTrend: weightTrend, coachTips: coachTips, pickFoodsFor: pickFoodsFor, dailyTip: dailyTip, planDayTotals: planDayTotals,

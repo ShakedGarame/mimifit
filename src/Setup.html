@@ -21,12 +21,20 @@
   <p>זו הפעם הראשונה שהאפליקציה נפתחת. מי שלוחץ כאן הופך לבעלים שלה: ייווצר גיליון נתונים בגוגל דרייב שלו, ורק הוא יוכל להוסיף משתמשים נוספים.</p>
   <p>מחובר כרגע: <b dir="ltr"><?= email ?></b></p>
   <button id="b" onclick="claim()">זה אני, צור את הגיליון</button>
+  <div id="done" style="display:none"><p><b>מוכן! הגיליון נוצר.</b></p><a id="go" href="#" target="_top" style="display:inline-block;margin-top:6px;padding:15px 30px;font-size:17px;font-weight:700;border-radius:14px;background:#ff8a3d;color:#fff;text-decoration:none">כניסה לאפליקציה</a></div>
   <div class="err" id="err"></div>
 </main>
 <script>
 function claim(){
   var b=document.getElementById('b'); b.disabled=true; b.textContent='יוצר...';
-  google.script.run.withSuccessHandler(function(){ window.top.location.href = <?= url ?>; })
+  google.script.run.withSuccessHandler(function(){
+      // Creating the sheet can take a few seconds, after which the browser may no longer allow an automatic jump,
+      // so there is also a button to tap.
+      var u = <?= url ?>;
+      b.style.display='none';
+      document.getElementById('done').style.display='block';
+      if (u) { document.getElementById('go').href = u; try { window.top.location.href = u; } catch (e) {} }
+    })
     .withFailureHandler(function(e){ b.disabled=false; b.textContent='זה אני, צור את הגיליון'; document.getElementById('err').textContent=e.message||e; })
     .api_claimOwner();
 }

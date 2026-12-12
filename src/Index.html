@@ -169,6 +169,12 @@ body.ro .wonly{display:none!important}
 .day .ml span{color:var(--mut)}
 .day.future{opacity:.45}
 .day.today .dh b{color:var(--g)}
+.wo{display:flex;align-items:center;gap:10px}
+.wo .ic{font-size:26px;line-height:1}
+.wo .sp small{display:block;color:var(--mut);font-size:13px}
+.wo.done{background:var(--gl);border-radius:14px;padding:10px 12px}
+.wbadge{display:inline-block;font-size:12.5px;background:var(--gl);color:var(--g);border-radius:8px;padding:1px 7px;margin-inline-start:6px;font-weight:700}
+.wplan select,.wplan input{width:100%;padding:10px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
 </style>
 </head>
 <body>
@@ -188,7 +194,7 @@ body.ro .wonly{display:none!important}
 var S = {
   boot: null, foods: [], foodsById: {}, profile: null, targets: null, plan: {}, log: [], water: {}, weights: [],
   recentIds: [], tab: 'today', date: null, weekMode: 'eaten', planDow: null, users: null, loadedFrom: null,
-  notes: {}, baseFoods: [], viewAs: null
+  notes: {}, baseFoods: [], viewAs: null, workouts: {}, lastToday: null, hiddenAt: 0
 };
 // Chevrons as SVG: text arrows like ‹ › are mirrored by the browser in right-to-left text, so they point the wrong way.
 // In RTL the earlier day is on the right (points right), the later day is on the left (points left).
@@ -238,6 +244,8 @@ function applyBoot(b) {
   S.recentIds = b.recentIds || []; S.weights = b.weights || []; S.loadedFrom = addDays(S.date, -35);
   S.water = {}; (b.water || []).forEach(function (w) { S.water[w.date] = w.ml; });
   S.notes = {}; (b.notes || []).forEach(function (x) { S.notes[x.date] = x.text; });
+  S.workouts = {}; (b.workouts || []).forEach(function (x) { S.workouts[x.date] = x.type; });
+  S.lastToday = todayISO();
   S.viewAs = b.viewing || null;
   document.body.classList.toggle('ro', !!S.viewAs);
   recompute();
@@ -315,6 +323,7 @@ function ensureRange(date) {
     (r.log || []).forEach(function (e) { if (!ids[e.id]) S.log.push(e); });
     (r.notes || []).forEach(function (x) { if (S.notes[x.date] === undefined) S.notes[x.date] = x.text; });
     (r.water || []).forEach(function (w) { if (S.water[w.date] === undefined) S.water[w.date] = w.ml; });
+    (r.workouts || []).forEach(function (x) { if (S.workouts[x.date] === undefined) S.workouts[x.date] = x.type; });
     S.loadedFrom = from;
   });
 }
@@ -353,6 +362,7 @@ function viewToday() {
     var tips = coachTips({ targets: t, entries: entries, waterMl: S.water[d] || 0, foods: S.foods, date: d }).filter(function (x) { return x.level !== 'tip'; });
     if (tips.length) h += '<div class="card" style="padding:12px">' + tipHTML(tips[0]) + (tips.length > 1 ? '<button class="btn ghost small link" onclick="go(\'coach\')">' + (tips.length === 2 ? 'עוד טיפ אחד מהמאמן' : 'עוד ' + (tips.length - 1) + ' טיפים מהמאמן') + chev('left') + '</button>' : '') + '</div>';
   }
+  h += workoutCard(d);
   // water
   var ml = S.water[d] || 0, goal = (t && t.waterMl) || 2500, cups = Math.ceil(goal / 250), full = Math.floor(ml / 250);
   h += '<div class="card"><div class="row"><h2 style="margin:0">מים</h2><span class="mut small">' + liters(ml) + ' מתוך ' + liters(goal) + ' ליטר</span><span class="sp"></span>' +
@@ -383,6 +393,29 @@ function viewToday() {
   if (S.viewAs) { if (note) h += '<div class="card"><h2>הערות ליום</h2><div class="notetxt" dir="auto">' + esc(note) + '</div></div>'; }
   else h += '<div class="card note"><h2>הערות ליום</h2><textarea id="noteBox" dir="auto" maxlength="2000" placeholder="אימון, שינה, איך הרגשת, מה לשפר מחר..." oninput="noteInput(this.value)" onblur="noteSave()">' + esc(note) + '</textarea><div class="st" id="noteSt"></div></div>';
   return h;
+}
+// Workout of the day: what the weekly plan says, and whether it was done.
+function plannedWorkout(dateStr) { var w = ((S.plan.workouts || {})[String(dayIndex(dateStr))]) || null; return w && w.type ? w : null; }
+function workoutCard(d) {
+  var done = S.workouts[d], wp = plannedWorkout(d), h = '<div class="card"><h2 style="margin-bottom:8px">אימון</h2>';
+  if (done) {
+    var w = workoutOf(done) || { ic: '✨', label: 'אימון' };
+    h += '<div class="wo done"><span class="ic">' + w.ic + '</span><div class="sp"><b>בוצע: ' + w.label + '</b>' + (wp && wp.note ? '<small>' + esc(wp.note) + '</small>' : '') + '</div><button class="btn ghost small wonly" onclick="setWorkout(\'\')">ביטול</button></div>';
+  } else if (wp && wp.type !== 'rest') {
+    var w2 = workoutOf(wp.type) || { ic: '✨', label: 'אימון' };
+    h += '<div class="wo"><span class="ic">' + w2.ic + '</span><div class="sp"><b>' + (d === todayISO() ? 'מתוכנן היום: ' : 'היה מתוכנן: ') + w2.label + '</b><small>' + [wp.time, wp.note].filter(Boolean).map(esc).join(' · ') + '</small></div><button class="btn sec small wonly" onclick="setWorkout(\'' + wp.type + '\')">בוצע ✓</button></div>';
+  } else {
+    h += '<p class="mut small" style="margin:0 0 8px">' + (wp ? 'יום מנוחה לפי התכנון. 😴' : 'אין אימון בתכנון ליום הזה.') + (S.viewAs ? '' : ' עשית אימון? מסמנים:') + '</p>' +
+      '<div class="scroll-x wonly">' + WORKOUTS.map(function (x) { return '<button class="chip" onclick="setWorkout(\'' + x.key + '\')">' + x.ic + ' ' + x.label + '</button>'; }).join('') + '</div>';
+  }
+  return h + '</div>';
+}
+function setWorkout(type) {
+  if (S.viewAs) return;
+  var d = S.date, prev = S.workouts[d];
+  if (type) S.workouts[d] = type; else delete S.workouts[d];
+  render();
+  call('api_setWorkout', d, type).then(function () { if (type) toast('כל הכבוד! האימון נרשם 💪'); }).catch(function (e) { if (prev) S.workouts[d] = prev; else delete S.workouts[d]; render(); fail(e); });
 }
 var noteT = null, noteDate = null;
 function noteInput(v) {
@@ -591,6 +624,8 @@ function viewEaten() {
     }
     h += '</div>';
   } else h += '<div class="card empty">עוד אין רישומים בשבוע הזה.</div>';
+  var wDone = dates.filter(function (d) { return S.workouts[d]; }).length, wPlanned = dates.filter(function (d) { var w = plannedWorkout(d); return w && w.type !== 'rest'; }).length;
+  if (wDone || wPlanned) h += '<div class="card"><div class="row"><span style="font-size:24px">💪</span><div class="sp"><b>' + wDone + (wPlanned ? ' מתוך ' + wPlanned : '') + ' אימונים השבוע</b><div class="mut small">' + (wPlanned && wDone >= wPlanned ? 'עמדת בתכנון. מצוין!' : wPlanned ? 'לפי התכנון השבועי.' : 'אפשר לקבוע אימונים קבועים בתכנון השבועי.') + '</div></div></div></div>';
   h += weekDaysCard(dates);
   return h;
 }
@@ -601,7 +636,7 @@ function weekDaysCard(dates) {
   dates.forEach(function (d) {
     var es = entriesOn(d), tot = sumEntries(es), bm = byMeal(es), note = S.notes[d], fut = d > today;
     var over = t && t.ok && tot.kcal > t.kcal * 1.1;
-    h += '<div class="day' + (fut ? ' future' : '') + (d === today ? ' today' : '') + '"><button class="dh" ' + (fut ? 'disabled' : 'onclick="S.date=\'' + d + '\';go(\'today\')"') + '><b>יום ' + DAY_NAMES[dayIndex(d)] + '</b><span class="mut small">' + fromISO(d).getDate() + '.' + (fromISO(d).getMonth() + 1) + '</span>' +
+    h += '<div class="day' + (fut ? ' future' : '') + (d === today ? ' today' : '') + '"><button class="dh" ' + (fut ? 'disabled' : 'onclick="S.date=\'' + d + '\';go(\'today\')"') + '><b>יום ' + DAY_NAMES[dayIndex(d)] + (S.workouts[d] ? '<span class="wbadge">' + (workoutOf(S.workouts[d]) || { ic: '✨' }).ic + ' ' + (workoutOf(S.workouts[d]) || { label: 'אימון' }).label + '</span>' : '') + '</b><span class="mut small">' + fromISO(d).getDate() + '.' + (fromISO(d).getMonth() + 1) + '</span>' +
       '<span class="k' + (over ? ' o' : '') + '">' + (es.length ? fmt(tot.kcal) + (t && t.ok ? ' / ' + fmt(t.kcal) : '') + ' קל׳ · ' + fmt(tot.protein) + ' ג׳ חלבון' : (fut ? '' : 'לא נרשם')) + '</span>' + (fut ? '' : chev('left')) + '</button>';
     MEALS.forEach(function (m) {
       var it = bm[m.key]; if (!it.length) return;
@@ -623,6 +658,11 @@ function viewPlan() {
   var h = '<div class="scroll-x plan-day" style="margin-bottom:12px">';
   for (var i = 0; i < 7; i++) { var k = (ws + i) % 7, tot = planDayTotals(S.plan, k).kcal; h += '<button class="chip' + (k === dow ? ' on' : '') + '" onclick="S.planDow=' + k + ';render()">' + DAY_NAMES[k] + (tot ? ' · ' + fmt(tot) : '') + '</button>'; }
   h += '</div>';
+  var wp = (S.plan.workouts || {})[String(dow)] || {}, dis = S.viewAs ? ' disabled' : '';
+  h += '<div class="card wplan"><h2>אימון ביום ' + DAY_NAMES[dow] + '</h2><div class="grid2"><div class="field" style="margin-bottom:8px"><label>סוג</label><select' + dis + ' onchange="setPlanWorkout(' + dow + ',\'type\',this.value)"><option value="">לא נקבע</option><option value="rest"' + (wp.type === 'rest' ? ' selected' : '') + '>😴 מנוחה</option>' +
+    WORKOUTS.map(function (x) { return '<option value="' + x.key + '"' + (wp.type === x.key ? ' selected' : '') + '>' + x.ic + ' ' + x.label + '</option>'; }).join('') + '</select></div>' +
+    '<div class="field" style="margin-bottom:8px"><label>שעה</label><input type="time"' + dis + ' value="' + esc(wp.time || '') + '" onchange="setPlanWorkout(' + dow + ',\'time\',this.value)"></div></div>' +
+    '<div class="field" style="margin:0"><label>פירוט (לא חובה)</label><input' + dis + ' maxlength="80" placeholder="למשל: רגליים, 5 ק״מ, חדר כושר" value="' + esc(wp.note || '') + '" onchange="setPlanWorkout(' + dow + ',\'note\',this.value)"></div></div>';
   var dt = planDayTotals(S.plan, dow);
   if (t && t.ok) h += '<div class="card"><div class="bars">' + bar('קלוריות', dt.kcal, t.kcal, 'var(--o)', '') + bar('חלבון', dt.protein, t.protein, 'var(--p)') + '</div></div>';
   MEALS.forEach(function (m) {
@@ -636,14 +676,25 @@ function viewPlan() {
   h += '<div class="card wonly"><h2>העתקת יום ' + DAY_NAMES[dow] + '</h2><div class="scroll-x">';
   for (var j = 0; j < 7; j++) if (j !== dow) h += '<button class="chip" onclick="copyPlanDay(' + dow + ',' + j + ')">ל' + DAY_NAMES[j] + '</button>';
   h += '<button class="chip" onclick="copyPlanDay(' + dow + ',\'all\')">לכל השבוע</button></div>';
-  h += '<p class="mut small" style="margin-bottom:0">במסך "היום" יופיע כפתור "מהתכנון" שרושם את הארוחה בלחיצה.</p></div>';
+  h += '<p class="mut small" style="margin-bottom:0">ההעתקה כוללת את הארוחות ואת האימון. במסך "היום" יופיע כפתור "מהתכנון" שרושם ארוחה בלחיצה.</p></div>';
   return h;
 }
 function setPlanTime(dow, meal, v) { S.plan[dow] = S.plan[dow] || {}; S.plan[dow][meal] = S.plan[dow][meal] || { items: [] }; S.plan[dow][meal].time = v; savePlan(); }
 function removePlanItem(dow, meal, j) { S.plan[dow][meal].items.splice(j, 1); render(); savePlan(); }
+function setPlanWorkout(dow, field, v) {
+  S.plan.workouts = S.plan.workouts || {}; var w = S.plan.workouts[String(dow)] = S.plan.workouts[String(dow)] || {};
+  w[field] = String(v || '').slice(0, 80);
+  if (!w.type && !w.time && !w.note) delete S.plan.workouts[String(dow)];
+  savePlan(); if (field === 'type') render();
+}
 function copyPlanDay(from, to) {
-  var src = JSON.stringify(S.plan[String(from)] || {});
-  (to === 'all' ? [0, 1, 2, 3, 4, 5, 6] : [to]).forEach(function (k) { if (k !== from) S.plan[String(k)] = JSON.parse(src); });
+  var src = JSON.stringify(S.plan[String(from)] || {}), wsrc = (S.plan.workouts || {})[String(from)];
+  (to === 'all' ? [0, 1, 2, 3, 4, 5, 6] : [to]).forEach(function (k) {
+    if (k === from) return;
+    S.plan[String(k)] = JSON.parse(src);
+    S.plan.workouts = S.plan.workouts || {};
+    if (wsrc) S.plan.workouts[String(k)] = JSON.parse(JSON.stringify(wsrc)); else delete S.plan.workouts[String(k)];
+  });
   render(); savePlan(); toast('הועתק');
 }
 function savePlan() { call('api_savePlan', S.plan).catch(fail); }
@@ -714,6 +765,9 @@ function tipHTML(t) {
 function viewCoach() {
   var d = todayISO(), t = S.targets;
   var tips = coachTips({ targets: t, entries: entriesOn(d), waterMl: S.water[d] || 0, foods: S.foods, date: d });
+  var wp = plannedWorkout(d);
+  if (wp && wp.type !== 'rest' && !S.workouts[d]) tips.unshift({ level: 'info', text: 'היום מתוכנן אימון ' + ((workoutOf(wp.type) || {}).label || '') + (wp.time ? ' ב-' + wp.time : '') + '. ארוחה עם חלבון ופחמימה בשעתיים שאחרי האימון עוזרת להתאוששות.' });
+  else if (S.workouts[d]) tips.unshift({ level: 'good', text: 'האימון של היום נרשם. כל הכבוד! כדאי לשתות עוד כוס מים ולוודא שיש חלבון בארוחה הבאה.' });
   var h = '<div class="card"><h2>מה המאמן אומר עכשיו</h2>' + tips.map(tipHTML).join('') + '</div>';
   var tr = weightTrend(S.weights, S.profile && S.profile.goal);
   if (tr.advice) h += '<div class="card"><h2>לפי המשקל</h2>' + tipHTML({ level: tr.advice.level, text: tr.advice.text }) + '</div>';
@@ -818,6 +872,22 @@ function removeUser(e) {
   if (!confirm('להסיר את ' + e + '? הנתונים שלו נשארים בגיליון.')) return;
   call('api_removeUser', e).then(function (list) { S.users = list; render(); }).catch(fail);
 }
+
+// Back to the app after a while (the home-screen app stays open in the background): save a note in progress,
+// move to the new day after midnight, and reload data that may have changed on another phone.
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) { S.hiddenAt = Date.now(); if (noteDate) noteSave(); return; }
+  if (!S.boot || !S.hiddenAt || Date.now() - S.hiddenAt < 5 * 60 * 1000) return;
+  if (document.getElementById('sheet').classList.contains('open') || S.log.some(function (e) { return String(e.id).indexOf('tmp') === 0; })) return;
+  var wasToday = S.date === S.lastToday, tab = S.tab, foc = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName);
+  if (foc) return;
+  call('api_bootstrap', todayISO(), S.viewAs || '').then(function (b) {
+    var keepDate = wasToday ? todayISO() : S.date;
+    S.date = keepDate; applyBoot(b); if (S.baseFoods.length) setFoods(S.baseFoods);
+    if (S.date < S.loadedFrom) S.date = todayISO();
+    S.tab = tab; render();
+  }).catch(function () {});
+});
 
 start();
 </script>
