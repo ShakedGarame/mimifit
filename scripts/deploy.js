@@ -180,7 +180,12 @@ function main() {
     console.log('▶ Editor already has this build, nothing to push');
   }
 
-  if (MODE === 'push') { console.log('\n✔ Pushed to the editor. Test it on the /dev URL; live users still see the old version.'); return; }
+  if (MODE === 'push') {
+    const dev = deployments.find(d => !d.versionNumber);
+    console.log('\n✔ Pushed to the editor. Test it on the /dev URL; live users still see the old version.');
+    if (dev) console.log(`  /dev URL: https://script.google.com/macros/s/${dev.deploymentId}/dev`);
+    return;
+  }
 
   if (liveUpToDate && !FORCE) {
     console.log(`\n✔ Live (v${live.versionNumber}) already runs this build. No new version created.`);
