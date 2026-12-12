@@ -2,7 +2,7 @@
 // No Google APIs here. Every number rule comes from the approved plan (see docs/plan.md).
 
 var APP_NAME = 'מימיפיט';
-var APP_VERSION = '1.5.0';
+var APP_VERSION = '2.0.0';
 
 var MEALS = [
   { key: 'breakfast', label: 'בוקר', time: '08:00' },
