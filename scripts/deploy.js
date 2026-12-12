@@ -69,6 +69,7 @@ function clasp(projectDir, cmdArgs, { json = false } = {}) {
     const detail = [out, err].filter(Boolean).join('\n');
     let hint = '';
     if (/User has not enabled the Apps Script API/i.test(detail)) hint = '\nEnable it at https://script.google.com/home/usersettings (with the account that owns the script).';
+    else if (/\b(403|404)\b|PERMISSION_DENIED|not found|does not have permission|caller does not have/i.test(detail)) hint = '\nThe saved login cannot open the MimiFit script. Log in (`npx clasp login`) with the Google account that owns the script and update the CLASPRC_JSON secret.';
     else if (/invalid_grant|invalid_client|No credentials|not logged in|login/i.test(detail)) hint = '\nThe saved login is missing or expired: run `npx clasp login` again (and update the CLASPRC_JSON secret for CI).';
     fail(`clasp ${cmdArgs[0]} failed:\n${detail}${hint}`);
   }
